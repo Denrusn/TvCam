@@ -116,9 +116,17 @@ fun MonitorHomeScreen(viewModel: MonitorViewModel) {
     viewModel.clearMessage()
   }
 
-  // Exit fullscreen camera focus on Back press
-  BackHandler(enabled = state.focusedCameraId != null && state.activeOverlay == MonitorOverlay.NONE) {
-    viewModel.setFocusedCamera(null)
+  // Exit fullscreen camera focus on Back press, or reveal HUD if hidden on TV remote
+  BackHandler(
+    enabled =
+      state.activeOverlay == MonitorOverlay.NONE &&
+        (state.focusedCameraId != null || (!state.isHudVisible && state.enabledCameras.isNotEmpty()))
+  ) {
+    if (state.focusedCameraId != null) {
+      viewModel.setFocusedCamera(null)
+    } else if (!state.isHudVisible) {
+      viewModel.setHudVisible(true)
+    }
   }
 
   Scaffold(
@@ -133,7 +141,7 @@ fun MonitorHomeScreen(viewModel: MonitorViewModel) {
           .onPreviewKeyEvent { event ->
             if (event.type == KeyEventType.KeyDown) {
               when (event.key) {
-                Key.Menu -> {
+                Key.Menu, Key.Info -> {
                   viewModel.toggleHudVisibility()
                   true
                 }
@@ -220,19 +228,14 @@ fun MonitorHomeScreen(viewModel: MonitorViewModel) {
           }
 
           if (!state.isHudVisible) {
-            Surface(
+            com.example.ui.components.TvFocusableSurface(
+              onClick = { viewModel.setHudVisible(true) },
               shape = RoundedCornerShape(999.dp),
-              color = Color.Black.copy(alpha = 0.65f),
+              containerColor = Color.Black.copy(alpha = 0.68f),
               modifier =
                 Modifier.align(Alignment.TopEnd)
                   .windowInsetsPadding(WindowInsets.safeDrawing)
                   .padding(12.dp)
-                  .clip(RoundedCornerShape(999.dp))
-                  .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = { viewModel.setHudVisible(true) },
-                  )
                   .testTag("show_hud_pill"),
             ) {
               Row(
@@ -257,63 +260,83 @@ fun MonitorHomeScreen(viewModel: MonitorViewModel) {
         }
       }
 
-      // Modal Overlays
+      // Modal Overlays wrapped in platform Dialog so TV D-pad focus stays trapped inside
       when (state.activeOverlay) {
         MonitorOverlay.QR_PAIRING -> {
-          QrPairingOverlay(
-            lanServer = state.lanServer,
-            serverEnabled = state.settings.serverEnabled,
-            currentPin = state.settings.accessPin,
-            onToggleServer = viewModel::setServerEnabled,
-            onSelectInterface = viewModel::selectLanInterface,
-            onRefreshNetwork = viewModel::refreshLanInterfaces,
-            onSavePin = viewModel::setAccessPin,
-            onClose = viewModel::closeOverlay,
-          )
+          androidx.compose.ui.window.Dialog(
+            onDismissRequest = viewModel::closeOverlay,
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+          ) {
+            QrPairingOverlay(
+              lanServer = state.lanServer,
+              serverEnabled = state.settings.serverEnabled,
+              currentPin = state.settings.accessPin,
+              onToggleServer = viewModel::setServerEnabled,
+              onSelectInterface = viewModel::selectLanInterface,
+              onRefreshNetwork = viewModel::refreshLanInterfaces,
+              onSavePin = viewModel::setAccessPin,
+              onClose = viewModel::closeOverlay,
+            )
+          }
         }
         MonitorOverlay.CAMERA_MANAGER -> {
-          CameraManagerOverlay(
-            cameras = state.allCameras,
-            onAddCamera = viewModel::addCamera,
-            onUpdateCamera = viewModel::updateCamera,
-            onToggleEnabled = viewModel::toggleCameraEnabled,
-            onMoveCamera = viewModel::moveCamera,
-            onMoveToTop = viewModel::moveCameraToTop,
-            onDeleteCamera = viewModel::deleteCamera,
-            onOpenQrPairing = { viewModel.openOverlay(MonitorOverlay.QR_PAIRING) },
-            onClose = viewModel::closeOverlay,
-          )
+          androidx.compose.ui.window.Dialog(
+            onDismissRequest = viewModel::closeOverlay,
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+          ) {
+            CameraManagerOverlay(
+              cameras = state.allCameras,
+              onAddCamera = viewModel::addCamera,
+              onUpdateCamera = viewModel::updateCamera,
+              onToggleEnabled = viewModel::toggleCameraEnabled,
+              onMoveCamera = viewModel::moveCamera,
+              onMoveToTop = viewModel::moveCameraToTop,
+              onDeleteCamera = viewModel::deleteCamera,
+              onOpenQrPairing = { viewModel.openOverlay(MonitorOverlay.QR_PAIRING) },
+              onClose = viewModel::closeOverlay,
+            )
+          }
         }
         MonitorOverlay.SETTINGS -> {
-          SettingsOverlay(
-            settings = state.settings,
-            onSelectGrid = viewModel::setGridMode,
-            onSelectAudio = viewModel::setAudioMode,
-            onSelectScale = viewModel::setScaleMode,
-            onToggleAutoReconnect = viewModel::setAutoReconnect,
-            onSelectReconnectDelay = viewModel::setReconnectDelaySec,
-            onSelectCarouselInterval = viewModel::setCarouselIntervalSec,
-            onToggleKeepScreenOn = viewModel::setKeepScreenOn,
-            onToggleOsd = viewModel::setShowOsdOverlay,
-            onToggleClock = viewModel::setShowClockHud,
-            onSelectServerPort = viewModel::setServerPort,
-            onClose = viewModel::closeOverlay,
-          )
+          androidx.compose.ui.window.Dialog(
+            onDismissRequest = viewModel::closeOverlay,
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+          ) {
+            SettingsOverlay(
+              settings = state.settings,
+              onSelectGrid = viewModel::setGridMode,
+              onSelectAudio = viewModel::setAudioMode,
+              onSelectScale = viewModel::setScaleMode,
+              onToggleAutoReconnect = viewModel::setAutoReconnect,
+              onSelectReconnectDelay = viewModel::setReconnectDelaySec,
+              onSelectCarouselInterval = viewModel::setCarouselIntervalSec,
+              onToggleKeepScreenOn = viewModel::setKeepScreenOn,
+              onToggleOsd = viewModel::setShowOsdOverlay,
+              onToggleClock = viewModel::setShowClockHud,
+              onSelectServerPort = viewModel::setServerPort,
+              onClose = viewModel::closeOverlay,
+            )
+          }
         }
         MonitorOverlay.NONE -> Unit
       }
 
       if (showQuickAddDialog) {
-        AddEditCameraDialog(
-          initialCamera = null,
-          onDismiss = { showQuickAddDialog = false },
-          onSave = { name, url, enabled, useTcp, onError ->
-            viewModel.addCamera(name, url, enabled, useTcp) { res ->
-              if (res.isSuccess) showQuickAddDialog = false
-              else onError(res.exceptionOrNull()?.message ?: "添加失败")
-            }
-          },
-        )
+        androidx.compose.ui.window.Dialog(
+          onDismissRequest = { showQuickAddDialog = false },
+          properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+          AddEditCameraDialog(
+            initialCamera = null,
+            onDismiss = { showQuickAddDialog = false },
+            onSave = { name, url, enabled, useTcp, onError ->
+              viewModel.addCamera(name, url, enabled, useTcp) { res ->
+                if (res.isSuccess) showQuickAddDialog = false
+                else onError(res.exceptionOrNull()?.message ?: "添加失败")
+              }
+            },
+          )
+        }
       }
     }
   }
