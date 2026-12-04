@@ -1,0 +1,166 @@
+package com.example
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.local.MonitorDatabase
+import com.example.data.preferences.MonitorSettings
+import com.example.data.repository.CameraRepository
+import com.example.model.AudioMode
+import com.example.model.GridLayoutMode
+import com.example.model.ScaleMode
+import com.example.network.LanConfigServer
+import com.example.network.LanServerDelegate
+import com.example.network.QrCodeGenerator
+import fi.iki.elonen.NanoHTTPD
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlinx.coroutines.test.runTest
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class ExampleRobolectricTest {
+
+  private lateinit var context: Context
+  private lateinit var db: MonitorDatabase
+  private lateinit var repository: CameraRepository
+
+  @Before
+  fun setUp() {
+    context = ApplicationProvider.getApplicationContext()
+    db = Room.inMemoryDatabaseBuilder(context, MonitorDatabase::class.java).allowMainThreadQueries().build()
+    repository = CameraRepository(db.cameraDao())
+  }
+
+  @After
+  fun tearDown() {
+    db.close()
+  }
+
+  @Test
+  fun `app name matches localized title`() {
+    val appName = context.getString(R.string.app_name)
+    assertEquals("局域网监控", appName)
+  }
+
+  @Test
+  fun `grid modes cover 1 4 9 16 and 1 plus 5 layouts`() {
+    assertEquals(1, GridLayoutMode.fromCode("1").maxSlots)
+    assertEquals(4, GridLayoutMode.fromCode("4").maxSlots)
+    assertEquals(6, GridLayoutMode.fromCode("1+5").maxSlots)
+    assertEquals(6, GridLayoutMode.fromCode("6").maxSlots)
+    assertEquals(9, GridLayoutMode.fromCode("9").maxSlots)
+    assertEquals(16, GridLayoutMode.fromCode("16").maxSlots)
+  }
+
+  @Test
+  fun `repository validates rtsp urls and reorders cameras`() = runTest {
+    val badResult = repository.addCamera("坏地址", "ftp://192.168.1.1/test")
+    assertTrue(badResult.isFailure)
+
+    val id1 = repository.addCamera("大门口", "rtsp://admin:123456@192.168.1.64:554/stream1").getOrThrow()
+    val id2 = repository.addCamera("客厅", "rtsp://admin:123456@192.168.1.65:554/stream1").getOrThrow()
+    val id3 = repository.addCamera("车库", "rtsp://admin:123456@192.168.1.66:554/stream1").getOrThrow()
+
+    assertEquals(listOf("大门口", "客厅", "车库"), repository.getAllOnce().map { it.name })
+
+    repository.moveToTop(id3)
+    assertEquals(listOf("车库", "大门口", "客厅"), repository.getAllOnce().map { it.name })
+
+    repository.reorderByIds(listOf(id2, id1, id3))
+    assertEquals(listOf("客厅", "大门口", "车库"), repository.getAllOnce().map { it.name })
+  }
+
+  @Test
+  fun `qr code generator builds bitmap for lan url`() = runTest {
+    val bmp = QrCodeGenerator.generateQrBitmap("http://192.168.1.88:8080", 256)
+    assertNotNull(bmp)
+    assertEquals(256, bmp!!.width)
+    assertEquals(256, bmp.height)
+  }
+
+  @Test
+  fun `lan config server handles html and camera rest api`() = runTest {
+    var activeSettings = MonitorSettings()
+    val delegate =
+      object : LanServerDelegate {
+        override fun getCurrentSettings(): MonitorSettings = activeSettings
+        override suspend fun updateGridMode(mode: GridLayoutMode) {
+          activeSettings = activeSettings.copy(gridMode = mode)
+        }
+        override suspend fun updateAudioMode(mode: AudioMode) {
+          activeSettings = activeSettings.copy(audioMode = mode)
+        }
+        override suspend fun updateScaleMode(mode: ScaleMode) {
+          activeSettings = activeSettings.copy(scaleMode = mode)
+        }
+        override suspend fun updateAutoReconnect(enabled: Boolean) {
+          activeSettings = activeSettings.copy(autoReconnect = enabled)
+        }
+        override suspend fun updateShowOsd(show: Boolean) {
+          activeSettings = activeSettings.copy(showOsdOverlay = show)
+        }
+        override fun onRemotePageDelta(delta: Int) = Unit
+        override fun onRemoteFocusCamera(cameraId: Long?) = Unit
+      }
+
+    val server = LanConfigServer(0, repository, delegate)
+    server.start(NanoHTTPD.SOCKET_READ_TIMEOUT, false)
+    try {
+      val port = server.listeningPort
+      val htmlConn = (URL("http://127.0.0.1:$port/").openConnection() as HttpURLConnection)
+      assertEquals(200, htmlConn.responseCode)
+      val html = htmlConn.inputStream.bufferedReader().readText()
+      assertTrue(html.contains("局域网电视监控台"))
+      htmlConn.disconnect()
+
+      // POST add camera
+      val postConn = (URL("http://127.0.0.1:$port/api/cameras").openConnection() as HttpURLConnection)
+      postConn.requestMethod = "POST"
+      postConn.doOutput = true
+      postConn.setRequestProperty("Content-Type", "application/json")
+      val payload =
+        JSONObject()
+          .put("name", "院子北门")
+          .put("rtspUrl", "rtsp://admin:123456@192.168.1.90:554/ch1")
+          .put("useTcp", true)
+          .put("enabled", true)
+          .toString()
+      postConn.outputStream.use { it.write(payload.toByteArray()) }
+      assertEquals(200, postConn.responseCode)
+      postConn.disconnect()
+
+      // POST settings -> 9 grid
+      val settingsConn = (URL("http://127.0.0.1:$port/api/settings").openConnection() as HttpURLConnection)
+      settingsConn.requestMethod = "POST"
+      settingsConn.doOutput = true
+      settingsConn.setRequestProperty("Content-Type", "application/json")
+      settingsConn.outputStream.use { it.write("""{"gridMode":"9"}""".toByteArray()) }
+      assertEquals(200, settingsConn.responseCode)
+      settingsConn.disconnect()
+      assertEquals(GridLayoutMode.NINE, activeSettings.gridMode)
+
+      // GET state
+      val stateConn = (URL("http://127.0.0.1:$port/api/state").openConnection() as HttpURLConnection)
+      assertEquals(200, stateConn.responseCode)
+      val stateJson = JSONObject(stateConn.inputStream.bufferedReader().readText())
+      val cams: JSONArray = stateJson.getJSONArray("cameras")
+      assertEquals(1, cams.length())
+      assertEquals("院子北门", cams.getJSONObject(0).getString("name"))
+      stateConn.disconnect()
+    } finally {
+      server.stop()
+    }
+  }
+}

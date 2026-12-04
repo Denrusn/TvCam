@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">局域网监控</string>
+    <string name="tv_menu_button">菜单与设置</string>
+    <string name="qr_config_title">手机扫码配置摄像头</string>
+    <string name="add_camera">添加摄像头</string>
+    <string name="camera_management">摄像头管理与排序</string>
+    <string name="settings_title">监控与播放设置</string>
+    <string name="grid_layout_label">画面宫格布局</string>
+    <string name="server_running">局域网服务运行中</string>
+    <string name="server_stopped">局域网服务已暂停</string>
+    <string name="no_cameras_title">暂未配置局域网摄像头</string>
+    <string name="no_cameras_hint">使用手机扫描右侧二维码即可快速添加、排序摄像头并同步到电视</string>
+</resources>

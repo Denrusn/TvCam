@@ -1,0 +1,695 @@
+package com.example.ui.screens
+
+import android.app.Activity
+import android.view.WindowManager
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.R
+import com.example.model.GridLayoutMode
+import com.example.ui.MonitorOverlay
+import com.example.ui.MonitorUiState
+import com.example.ui.MonitorViewModel
+import com.example.ui.components.TvActionButton
+import com.example.ui.player.CameraGridBoard
+import com.example.ui.theme.EmeraldLive
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlinx.coroutines.delay
+
+@Composable
+fun MonitorHomeScreen(viewModel: MonitorViewModel) {
+  val state by viewModel.uiState.collectAsStateWithLifecycle()
+  val context = LocalContext.current
+  val snackbarHostState = remember { SnackbarHostState() }
+  var showQuickAddDialog by remember { mutableStateOf(false) }
+
+  // Keep screen on for surveillance TV monitoring
+  DisposableEffect(state.settings.keepScreenOn) {
+    val window = (context as? Activity)?.window
+    if (state.settings.keepScreenOn) {
+      window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    } else {
+      window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+    onDispose {
+      window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+  }
+
+  LaunchedEffect(state.snackbarMessage) {
+    val msg = state.snackbarMessage ?: return@LaunchedEffect
+    snackbarHostState.showSnackbar(msg)
+    viewModel.clearMessage()
+  }
+
+  // Exit fullscreen camera focus on Back press
+  BackHandler(enabled = state.focusedCameraId != null && state.activeOverlay == MonitorOverlay.NONE) {
+    viewModel.setFocusedCamera(null)
+  }
+
+  Scaffold(
+    containerColor = MaterialTheme.colorScheme.background,
+    contentWindowInsets = WindowInsets(0, 0, 0, 0),
+    snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+  ) { innerPadding ->
+    Box(
+      modifier =
+        Modifier.fillMaxSize()
+          .padding(innerPadding)
+          .onPreviewKeyEvent { event ->
+            if (event.type == KeyEventType.KeyDown) {
+              when (event.key) {
+                Key.Menu -> {
+                  viewModel.toggleHudVisibility()
+                  true
+                }
+                Key.ChannelUp, Key.MediaPrevious -> {
+                  if (state.focusedCameraId != null) viewModel.stepFocusedCamera(-1)
+                  else viewModel.stepPage(-1)
+                  true
+                }
+                Key.ChannelDown, Key.MediaNext -> {
+                  if (state.focusedCameraId != null) viewModel.stepFocusedCamera(1)
+                  else viewModel.stepPage(1)
+                  true
+                }
+                else -> false
+              }
+            } else {
+              false
+            }
+          },
+    ) {
+      if (state.enabledCameras.isEmpty()) {
+        EmptyMonitorOnboarding(
+          state = state,
+          onOpenQrPairing = { viewModel.openOverlay(MonitorOverlay.QR_PAIRING) },
+          onOpenQuickAdd = { showQuickAddDialog = true },
+          onOpenManager = { viewModel.openOverlay(MonitorOverlay.CAMERA_MANAGER) },
+          onSelectGrid = viewModel::setGridMode,
+          onOpenSettings = { viewModel.openOverlay(MonitorOverlay.SETTINGS) },
+          modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),
+        )
+      } else {
+        // Live multi-grid video wall
+        CameraGridBoard(
+          cameras = state.enabledCameras,
+          pageIndex = state.currentPage,
+          focusedCameraId = state.focusedCameraId,
+          activeTileCameraId = state.activeTileCameraId,
+          settings = state.settings,
+          onCameraClick = { cam ->
+            if (state.focusedCameraId == cam.id) {
+              viewModel.setFocusedCamera(null)
+            } else {
+              viewModel.setFocusedCamera(cam.id)
+            }
+          },
+          onCameraFocusChanged = viewModel::onTileFocusChanged,
+          onEmptySlotClick = { showQuickAddDialog = true },
+          modifier = Modifier.fillMaxSize(),
+        )
+
+        // Fullscreen single camera floating controls
+        if (state.focusedCameraId != null && state.activeOverlay == MonitorOverlay.NONE) {
+          FullscreenCameraControls(
+            onBackToGrid = { viewModel.setFocusedCamera(null) },
+            onPrevCamera = { viewModel.stepFocusedCamera(-1) },
+            onNextCamera = { viewModel.stepFocusedCamera(1) },
+            modifier =
+              Modifier.align(Alignment.BottomCenter)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(16.dp),
+          )
+        }
+
+        // Top HUD Control Bar (when not in fullscreen focus)
+        if (state.focusedCameraId == null) {
+          AnimatedVisibility(
+            visible = state.isHudVisible,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier =
+              Modifier.align(Alignment.TopCenter)
+                .windowInsetsPadding(WindowInsets.safeDrawing),
+          ) {
+            MonitorTopHudBar(
+              state = state,
+              onSelectGrid = viewModel::setGridMode,
+              onPrevPage = { viewModel.stepPage(-1) },
+              onNextPage = { viewModel.stepPage(1) },
+              onOpenQr = { viewModel.openOverlay(MonitorOverlay.QR_PAIRING) },
+              onOpenManager = { viewModel.openOverlay(MonitorOverlay.CAMERA_MANAGER) },
+              onOpenSettings = { viewModel.openOverlay(MonitorOverlay.SETTINGS) },
+              onHideHud = { viewModel.setHudVisible(false) },
+            )
+          }
+
+          if (!state.isHudVisible) {
+            Surface(
+              shape = RoundedCornerShape(999.dp),
+              color = Color.Black.copy(alpha = 0.65f),
+              modifier =
+                Modifier.align(Alignment.TopEnd)
+                  .windowInsetsPadding(WindowInsets.safeDrawing)
+                  .padding(12.dp)
+                  .clip(RoundedCornerShape(999.dp))
+                  .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = { viewModel.setHudVisible(true) },
+                  )
+                  .testTag("show_hud_pill"),
+            ) {
+              Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+              ) {
+                Icon(
+                  Icons.Filled.Menu,
+                  contentDescription = "显示菜单栏",
+                  tint = MaterialTheme.colorScheme.primary,
+                  modifier = Modifier.size(16.dp),
+                )
+                Text(
+                  text = "${state.settings.gridMode.shortLabel} · 菜单",
+                  style = MaterialTheme.typography.labelMedium,
+                  color = Color.White,
+                )
+              }
+            }
+          }
+        }
+      }
+
+      // Modal Overlays
+      when (state.activeOverlay) {
+        MonitorOverlay.QR_PAIRING -> {
+          QrPairingOverlay(
+            lanServer = state.lanServer,
+            serverEnabled = state.settings.serverEnabled,
+            currentPin = state.settings.accessPin,
+            onToggleServer = viewModel::setServerEnabled,
+            onSelectInterface = viewModel::selectLanInterface,
+            onRefreshNetwork = viewModel::refreshLanInterfaces,
+            onSavePin = viewModel::setAccessPin,
+            onClose = viewModel::closeOverlay,
+          )
+        }
+        MonitorOverlay.CAMERA_MANAGER -> {
+          CameraManagerOverlay(
+            cameras = state.allCameras,
+            onAddCamera = viewModel::addCamera,
+            onUpdateCamera = viewModel::updateCamera,
+            onToggleEnabled = viewModel::toggleCameraEnabled,
+            onMoveCamera = viewModel::moveCamera,
+            onMoveToTop = viewModel::moveCameraToTop,
+            onDeleteCamera = viewModel::deleteCamera,
+            onOpenQrPairing = { viewModel.openOverlay(MonitorOverlay.QR_PAIRING) },
+            onClose = viewModel::closeOverlay,
+          )
+        }
+        MonitorOverlay.SETTINGS -> {
+          SettingsOverlay(
+            settings = state.settings,
+            onSelectGrid = viewModel::setGridMode,
+            onSelectAudio = viewModel::setAudioMode,
+            onSelectScale = viewModel::setScaleMode,
+            onToggleAutoReconnect = viewModel::setAutoReconnect,
+            onSelectReconnectDelay = viewModel::setReconnectDelaySec,
+            onSelectCarouselInterval = viewModel::setCarouselIntervalSec,
+            onToggleKeepScreenOn = viewModel::setKeepScreenOn,
+            onToggleOsd = viewModel::setShowOsdOverlay,
+            onToggleClock = viewModel::setShowClockHud,
+            onSelectServerPort = viewModel::setServerPort,
+            onClose = viewModel::closeOverlay,
+          )
+        }
+        MonitorOverlay.NONE -> Unit
+      }
+
+      if (showQuickAddDialog) {
+        AddEditCameraDialog(
+          initialCamera = null,
+          onDismiss = { showQuickAddDialog = false },
+          onSave = { name, url, enabled, useTcp, onError ->
+            viewModel.addCamera(name, url, enabled, useTcp) { res ->
+              if (res.isSuccess) showQuickAddDialog = false
+              else onError(res.exceptionOrNull()?.message ?: "添加失败")
+            }
+          },
+        )
+      }
+    }
+  }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MonitorTopHudBar(
+  state: MonitorUiState,
+  onSelectGrid: (GridLayoutMode) -> Unit,
+  onPrevPage: () -> Unit,
+  onNextPage: () -> Unit,
+  onOpenQr: () -> Unit,
+  onOpenManager: () -> Unit,
+  onOpenSettings: () -> Unit,
+  onHideHud: () -> Unit,
+) {
+  var clockText by remember { mutableStateOf("") }
+  LaunchedEffect(state.settings.showClockHud) {
+    if (state.settings.showClockHud) {
+      val fmt = SimpleDateFormat("MM-dd HH:mm:ss", Locale.getDefault())
+      while (true) {
+        clockText = fmt.format(Date())
+        delay(1000L)
+      }
+    }
+  }
+
+  Surface(
+    shape = RoundedCornerShape(14.dp),
+    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+    tonalElevation = 6.dp,
+    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+  ) {
+    FlowRow(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      // Left: Brand + Clock + Grid switcher pills
+      FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          modifier = Modifier.padding(end = 6.dp).align(Alignment.CenterVertically),
+        ) {
+          Icon(
+            Icons.Filled.GridView,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(20.dp),
+          )
+          Spacer(Modifier.width(6.dp))
+          Column {
+            Text(
+              text = "局域网监控 (${state.enabledCameras.size}路)",
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = FontWeight.Bold,
+            )
+            if (state.settings.showClockHud && clockText.isNotEmpty()) {
+              Text(
+                text = clockText,
+                style = MaterialTheme.typography.labelMedium,
+                fontFamily = FontFamily.Monospace,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+        }
+
+        GridLayoutMode.entries.forEach { mode ->
+          TvActionButton(
+            onClick = { onSelectGrid(mode) },
+            selected = state.settings.gridMode == mode,
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+            modifier = Modifier.testTag("hud_grid_${mode.code}"),
+          ) {
+            Text(mode.shortLabel, style = MaterialTheme.typography.labelMedium)
+          }
+        }
+      }
+
+      // Right: Paging + QR + Manager + Settings + Hide
+      FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        if (state.totalPages > 1) {
+          TvActionButton(
+            onClick = onPrevPage,
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+            modifier = Modifier.testTag("hud_prev_page"),
+          ) {
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "上一页")
+          }
+          Text(
+            text = "${state.currentPage + 1}/${state.totalPages}",
+            style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier.align(Alignment.CenterVertically).padding(horizontal = 4.dp),
+          )
+          TvActionButton(
+            onClick = onNextPage,
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+            modifier = Modifier.testTag("hud_next_page"),
+          ) {
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "下一页")
+          }
+        }
+
+        TvActionButton(
+          onClick = onOpenQr,
+          selected = state.lanServer.isRunning,
+          contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+          modifier = Modifier.testTag("hud_qr_button"),
+        ) {
+          Icon(Icons.Filled.QrCode2, contentDescription = null, modifier = Modifier.size(18.dp))
+          Spacer(Modifier.width(4.dp))
+          Text("扫码配置", style = MaterialTheme.typography.labelMedium)
+        }
+
+        TvActionButton(
+          onClick = onOpenManager,
+          contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+          modifier = Modifier.testTag("hud_manager_button"),
+        ) {
+          Icon(Icons.Filled.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+          Spacer(Modifier.width(4.dp))
+          Text("管理排序", style = MaterialTheme.typography.labelMedium)
+        }
+
+        TvActionButton(
+          onClick = onOpenSettings,
+          contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+          modifier = Modifier.testTag("hud_settings_button"),
+        ) {
+          Icon(Icons.Filled.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
+          Spacer(Modifier.width(4.dp))
+          Text("设置", style = MaterialTheme.typography.labelMedium)
+        }
+
+        TvActionButton(
+          onClick = onHideHud,
+          contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+          modifier = Modifier.testTag("hud_hide_button"),
+        ) {
+          Icon(Icons.Filled.VisibilityOff, contentDescription = "隐藏工具栏", modifier = Modifier.size(18.dp))
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun FullscreenCameraControls(
+  onBackToGrid: () -> Unit,
+  onPrevCamera: () -> Unit,
+  onNextCamera: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  Surface(
+    shape = RoundedCornerShape(14.dp),
+    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+    modifier = modifier,
+  ) {
+    Row(
+      modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      TvActionButton(
+        onClick = onBackToGrid,
+        selected = true,
+        modifier = Modifier.testTag("exit_fullscreen_button"),
+      ) {
+        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text("返回多宫格")
+      }
+      TvActionButton(onClick = onPrevCamera) {
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "上一个摄像头")
+        Text("上一路")
+      }
+      TvActionButton(onClick = onNextCamera) {
+        Text("下一路")
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "下一个摄像头")
+      }
+    }
+  }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EmptyMonitorOnboarding(
+  state: MonitorUiState,
+  onOpenQrPairing: () -> Unit,
+  onOpenQuickAdd: () -> Unit,
+  onOpenManager: () -> Unit,
+  onSelectGrid: (GridLayoutMode) -> Unit,
+  onOpenSettings: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  BoxWithConstraints(
+    modifier = modifier.padding(20.dp),
+    contentAlignment = Alignment.Center,
+  ) {
+    val wide = maxWidth >= 680.dp
+    Card(
+      shape = RoundedCornerShape(22.dp),
+      colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+      modifier = Modifier.widthIn(max = 980.dp).fillMaxWidth(),
+    ) {
+      Column(
+        modifier = Modifier.padding(24.dp).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+      ) {
+        if (wide) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(28.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            OnboardingInfoColumn(
+              state = state,
+              onOpenQuickAdd = onOpenQuickAdd,
+              onOpenManager = onOpenManager,
+              onOpenQrPairing = onOpenQrPairing,
+              onSelectGrid = onSelectGrid,
+              onOpenSettings = onOpenSettings,
+              modifier = Modifier.weight(1f),
+            )
+            QrCodeCardSection(
+              lanServer = state.lanServer,
+              modifier = Modifier.width(250.dp),
+            )
+          }
+        } else {
+          Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+          ) {
+            OnboardingInfoColumn(
+              state = state,
+              onOpenQuickAdd = onOpenQuickAdd,
+              onOpenManager = onOpenManager,
+              onOpenQrPairing = onOpenQrPairing,
+              onSelectGrid = onSelectGrid,
+              onOpenSettings = onOpenSettings,
+              modifier = Modifier.fillMaxWidth(),
+            )
+            QrCodeCardSection(
+              lanServer = state.lanServer,
+              modifier = Modifier.widthIn(max = 250.dp).fillMaxWidth(),
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun OnboardingInfoColumn(
+  state: MonitorUiState,
+  onOpenQuickAdd: () -> Unit,
+  onOpenManager: () -> Unit,
+  onOpenQrPairing: () -> Unit,
+  onSelectGrid: (GridLayoutMode) -> Unit,
+  onOpenSettings: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  Column(
+    modifier = modifier,
+    verticalArrangement = Arrangement.spacedBy(14.dp),
+  ) {
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Image(
+        painter = painterResource(id = R.drawable.app_icon_foreground_1796376164966),
+        contentDescription = "应用图标",
+        modifier = Modifier.size(52.dp).clip(RoundedCornerShape(12.dp)),
+      )
+      Column {
+        Text(
+          text = "局域网多画面监控台",
+          style = MaterialTheme.typography.headlineMedium,
+        )
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          Box(
+            modifier =
+              Modifier.size(8.dp)
+                .clip(CircleShape)
+                .background(if (state.lanServer.isRunning) EmeraldLive else MaterialTheme.colorScheme.error)
+          )
+          Text(
+            text =
+              if (state.lanServer.isRunning) "局域网配置服务已就绪 · 扫码立即添加摄像头"
+              else "局域网配置服务未启动",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      }
+    }
+
+    Text(
+      text = "用手机扫描二维码进入网页端，即可批量录入摄像头 RTSP 地址、自定义名称、拖拽调整排序，并遥控电视切换 1 / 4 / 6 / 9 / 16 宫格。",
+      style = MaterialTheme.typography.bodyLarge,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+
+    FlowRow(
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      TvActionButton(
+        onClick = onOpenQuickAdd,
+        selected = true,
+        modifier = Modifier.testTag("onboarding_add_camera_button"),
+      ) {
+        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text("本机添加摄像头")
+      }
+
+      TvActionButton(
+        onClick = onOpenQrPairing,
+        modifier = Modifier.testTag("onboarding_qr_details_button"),
+      ) {
+        Icon(Icons.Filled.QrCode2, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text("网络与扫码详情")
+      }
+
+      if (state.allCameras.isNotEmpty()) {
+        TvActionButton(onClick = onOpenManager) {
+          Icon(Icons.Filled.Videocam, contentDescription = null, modifier = Modifier.size(18.dp))
+          Spacer(Modifier.width(6.dp))
+          Text("已隐藏 ${state.allCameras.size} 路摄像头")
+        }
+      }
+
+      TvActionButton(onClick = onOpenSettings) {
+        Icon(Icons.Filled.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text("系统设置")
+      }
+    }
+
+    Spacer(Modifier.height(2.dp))
+    Text(
+      text = "预设宫格布局：${state.settings.gridMode.label}",
+      style = MaterialTheme.typography.labelMedium,
+      color = MaterialTheme.colorScheme.primary,
+    )
+    FlowRow(
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+      verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+      GridLayoutMode.entries.forEach { mode ->
+        TvActionButton(
+          onClick = { onSelectGrid(mode) },
+          selected = state.settings.gridMode == mode,
+          contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+        ) {
+          Text(mode.shortLabel, style = MaterialTheme.typography.labelMedium)
+        }
+      }
+    }
+  }
+}

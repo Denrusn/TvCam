@@ -1,0 +1,118 @@
+package com.example.data.preferences
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.example.model.AudioMode
+import com.example.model.GridLayoutMode
+import com.example.model.ScaleMode
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+private val Context.monitorDataStore: DataStore<Preferences> by
+  preferencesDataStore(name = "monitor_settings")
+
+data class MonitorSettings(
+  val gridMode: GridLayoutMode = GridLayoutMode.FOUR,
+  val audioMode: AudioMode = AudioMode.MUTE_ALL,
+  val scaleMode: ScaleMode = ScaleMode.FIT,
+  val autoReconnect: Boolean = true,
+  val reconnectDelaySec: Int = 5,
+  val carouselIntervalSec: Int = 0,
+  val keepScreenOn: Boolean = true,
+  val showOsdOverlay: Boolean = true,
+  val showClockHud: Boolean = true,
+  val serverEnabled: Boolean = true,
+  val serverPort: Int = 8080,
+  val accessPin: String = "",
+)
+
+class MonitorSettingsRepository(private val context: Context) {
+
+  private object Keys {
+    val GRID_MODE = stringPreferencesKey("grid_mode")
+    val AUDIO_MODE = stringPreferencesKey("audio_mode")
+    val SCALE_MODE = stringPreferencesKey("scale_mode")
+    val AUTO_RECONNECT = booleanPreferencesKey("auto_reconnect")
+    val RECONNECT_DELAY_SEC = intPreferencesKey("reconnect_delay_sec")
+    val CAROUSEL_INTERVAL_SEC = intPreferencesKey("carousel_interval_sec")
+    val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
+    val SHOW_OSD_OVERLAY = booleanPreferencesKey("show_osd_overlay")
+    val SHOW_CLOCK_HUD = booleanPreferencesKey("show_clock_hud")
+    val SERVER_ENABLED = booleanPreferencesKey("server_enabled")
+    val SERVER_PORT = intPreferencesKey("server_port")
+    val ACCESS_PIN = stringPreferencesKey("access_pin")
+  }
+
+  val settingsFlow: Flow<MonitorSettings> =
+    context.monitorDataStore.data.map { prefs ->
+      MonitorSettings(
+        gridMode = GridLayoutMode.fromCode(prefs[Keys.GRID_MODE]),
+        audioMode = AudioMode.fromCode(prefs[Keys.AUDIO_MODE]),
+        scaleMode = ScaleMode.fromCode(prefs[Keys.SCALE_MODE]),
+        autoReconnect = prefs[Keys.AUTO_RECONNECT] ?: true,
+        reconnectDelaySec = (prefs[Keys.RECONNECT_DELAY_SEC] ?: 5).coerceIn(3, 60),
+        carouselIntervalSec = (prefs[Keys.CAROUSEL_INTERVAL_SEC] ?: 0).coerceIn(0, 300),
+        keepScreenOn = prefs[Keys.KEEP_SCREEN_ON] ?: true,
+        showOsdOverlay = prefs[Keys.SHOW_OSD_OVERLAY] ?: true,
+        showClockHud = prefs[Keys.SHOW_CLOCK_HUD] ?: true,
+        serverEnabled = prefs[Keys.SERVER_ENABLED] ?: true,
+        serverPort = (prefs[Keys.SERVER_PORT] ?: 8080).coerceIn(1024, 65535),
+        accessPin = prefs[Keys.ACCESS_PIN] ?: "",
+      )
+    }
+
+  suspend fun setGridMode(mode: GridLayoutMode) {
+    context.monitorDataStore.edit { it[Keys.GRID_MODE] = mode.code }
+  }
+
+  suspend fun setAudioMode(mode: AudioMode) {
+    context.monitorDataStore.edit { it[Keys.AUDIO_MODE] = mode.code }
+  }
+
+  suspend fun setScaleMode(mode: ScaleMode) {
+    context.monitorDataStore.edit { it[Keys.SCALE_MODE] = mode.code }
+  }
+
+  suspend fun setAutoReconnect(enabled: Boolean) {
+    context.monitorDataStore.edit { it[Keys.AUTO_RECONNECT] = enabled }
+  }
+
+  suspend fun setReconnectDelaySec(seconds: Int) {
+    context.monitorDataStore.edit { it[Keys.RECONNECT_DELAY_SEC] = seconds.coerceIn(3, 60) }
+  }
+
+  suspend fun setCarouselIntervalSec(seconds: Int) {
+    context.monitorDataStore.edit { it[Keys.CAROUSEL_INTERVAL_SEC] = seconds.coerceIn(0, 300) }
+  }
+
+  suspend fun setKeepScreenOn(enabled: Boolean) {
+    context.monitorDataStore.edit { it[Keys.KEEP_SCREEN_ON] = enabled }
+  }
+
+  suspend fun setShowOsdOverlay(show: Boolean) {
+    context.monitorDataStore.edit { it[Keys.SHOW_OSD_OVERLAY] = show }
+  }
+
+  suspend fun setShowClockHud(show: Boolean) {
+    context.monitorDataStore.edit { it[Keys.SHOW_CLOCK_HUD] = show }
+  }
+
+  suspend fun setServerEnabled(enabled: Boolean) {
+    context.monitorDataStore.edit { it[Keys.SERVER_ENABLED] = enabled }
+  }
+
+  suspend fun setServerPort(port: Int) {
+    context.monitorDataStore.edit { it[Keys.SERVER_PORT] = port.coerceIn(1024, 65535) }
+  }
+
+  suspend fun setAccessPin(pin: String) {
+    val sanitized = pin.trim().take(12)
+    context.monitorDataStore.edit { it[Keys.ACCESS_PIN] = sanitized }
+  }
+}

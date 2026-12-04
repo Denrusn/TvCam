@@ -1,0 +1,273 @@
+package com.example.network
+
+import android.os.Build
+import com.example.data.preferences.MonitorSettings
+import com.example.data.repository.CameraImportEntry
+import com.example.data.repository.CameraRepository
+import com.example.model.AudioMode
+import com.example.model.GridLayoutMode
+import com.example.model.ScaleMode
+import fi.iki.elonen.NanoHTTPD
+import java.io.File
+import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
+
+interface LanServerDelegate {
+  fun getCurrentSettings(): MonitorSettings
+
+  suspend fun updateGridMode(mode: GridLayoutMode)
+
+  suspend fun updateAudioMode(mode: AudioMode)
+
+  suspend fun updateScaleMode(mode: ScaleMode)
+
+  suspend fun updateAutoReconnect(enabled: Boolean)
+
+  suspend fun updateShowOsd(show: Boolean)
+
+  fun onRemotePageDelta(delta: Int)
+
+  fun onRemoteFocusCamera(cameraId: Long?)
+}
+
+class LanConfigServer(
+  port: Int,
+  private val cameraRepository: CameraRepository,
+  private val delegate: LanServerDelegate,
+) : NanoHTTPD(port) {
+
+  override fun serve(session: IHTTPSession): Response {
+    val uri = session.uri ?: "/"
+    val method = session.method
+
+    if (method == Method.OPTIONS) {
+      return addCors(newFixedLengthResponse(Response.Status.OK, "text/plain", ""))
+    }
+
+    if (uri == "/" || uri == "/index.html") {
+      return newFixedLengthResponse(Response.Status.OK, "text/html; charset=utf-8", LanWebUiHtml.HTML_CONTENT)
+    }
+
+    if (uri.startsWith("/api/")) {
+      val requiredPin = delegate.getCurrentSettings().accessPin
+      if (requiredPin.isNotEmpty()) {
+        val providedPin = session.headers["x-access-pin"]?.trim() ?: ""
+        if (providedPin != requiredPin) {
+          return jsonError(Response.Status.UNAUTHORIZED, "访问密码错误或未提供")
+        }
+      }
+      return handleApi(session, uri, method)
+    }
+
+    return newFixedLengthResponse(Response.Status.NOT_FOUND, "text/plain; charset=utf-8", "Not Found")
+  }
+
+  private fun handleApi(session: IHTTPSession, uri: String, method: Method): Response {
+    return try {
+      when {
+        uri == "/api/state" && method == Method.GET -> handleGetState()
+        uri == "/api/cameras" && method == Method.POST -> handleAddCamera(readJsonBody(session))
+        uri == "/api/cameras/update" && method == Method.POST -> handleUpdateCamera(readJsonBody(session))
+        uri.startsWith("/api/cameras/") && method == Method.PUT -> {
+          val id = uri.removePrefix("/api/cameras/").toLongOrNull()
+          val json = readJsonBody(session)
+          if (id != null && !json.has("id")) json.put("id", id)
+          handleUpdateCamera(json)
+        }
+        uri == "/api/cameras/delete" && method == Method.POST -> handleDeleteCamera(readJsonBody(session))
+        uri.startsWith("/api/cameras/") && method == Method.DELETE -> {
+          val id = uri.removePrefix("/api/cameras/").toLongOrNull()
+            ?: return jsonError(Response.Status.BAD_REQUEST, "无效摄像头 ID")
+          runBlocking { cameraRepository.deleteCamera(id) }
+          jsonOk(JSONObject().put("deleted", true))
+        }
+        uri == "/api/cameras/reorder" && method == Method.POST -> handleReorder(readJsonBody(session))
+        uri == "/api/cameras/batch" && method == Method.POST -> handleBatchImport(readJsonBody(session))
+        uri == "/api/settings" && method == Method.POST -> handleUpdateSettings(readJsonBody(session))
+        uri == "/api/control" && method == Method.POST -> handleRemoteControl(readJsonBody(session))
+        else -> jsonError(Response.Status.NOT_FOUND, "未知接口: $uri")
+      }
+    } catch (e: Exception) {
+      jsonError(Response.Status.BAD_REQUEST, e.message ?: "请求处理异常")
+    }
+  }
+
+  private fun handleGetState(): Response {
+    val cameras = runBlocking { cameraRepository.getAllOnce() }
+    val settings = delegate.getCurrentSettings()
+
+    val camArray = JSONArray()
+    cameras.forEach { cam ->
+      camArray.put(
+        JSONObject()
+          .put("id", cam.id)
+          .put("name", cam.name)
+          .put("rtspUrl", cam.rtspUrl)
+          .put("sortOrder", cam.sortOrder)
+          .put("enabled", cam.enabled)
+          .put("useTcp", cam.useTcp)
+      )
+    }
+
+    val settingsJson =
+      JSONObject()
+        .put("gridMode", settings.gridMode.code)
+        .put("audioMode", settings.audioMode.code)
+        .put("scaleMode", settings.scaleMode.code)
+        .put("autoReconnect", settings.autoReconnect)
+        .put("showOsdOverlay", settings.showOsdOverlay)
+
+    val serverInfo =
+      JSONObject()
+        .put("deviceName", "${Build.MANUFACTURER} ${Build.MODEL}".trim())
+        .put("port", listeningPort)
+
+    return jsonOk(
+      JSONObject()
+        .put("cameras", camArray)
+        .put("settings", settingsJson)
+        .put("serverInfo", serverInfo)
+    )
+  }
+
+  private fun handleAddCamera(json: JSONObject): Response {
+    val name = json.optString("name", "")
+    val rtspUrl = json.optString("rtspUrl", "")
+    val useTcp = json.optBoolean("useTcp", true)
+    val enabled = json.optBoolean("enabled", true)
+    val result = runBlocking { cameraRepository.addCamera(name, rtspUrl, enabled, useTcp) }
+    return result.fold(
+      onSuccess = { id -> jsonOk(JSONObject().put("id", id)) },
+      onFailure = { err -> jsonError(Response.Status.BAD_REQUEST, err.message ?: "添加失败") },
+    )
+  }
+
+  private fun handleUpdateCamera(json: JSONObject): Response {
+    val id = json.optLong("id", -1L)
+    if (id <= 0L) return jsonError(Response.Status.BAD_REQUEST, "无效摄像头 ID")
+    val name = json.optString("name", "")
+    val rtspUrl = json.optString("rtspUrl", "")
+    val useTcp = json.optBoolean("useTcp", true)
+    val enabled = json.optBoolean("enabled", true)
+    val result = runBlocking { cameraRepository.updateCamera(id, name, rtspUrl, enabled, useTcp) }
+    return result.fold(
+      onSuccess = { jsonOk(JSONObject().put("updated", true)) },
+      onFailure = { err -> jsonError(Response.Status.BAD_REQUEST, err.message ?: "更新失败") },
+    )
+  }
+
+  private fun handleDeleteCamera(json: JSONObject): Response {
+    val id = json.optLong("id", -1L)
+    if (id <= 0L) return jsonError(Response.Status.BAD_REQUEST, "无效摄像头 ID")
+    runBlocking { cameraRepository.deleteCamera(id) }
+    return jsonOk(JSONObject().put("deleted", true))
+  }
+
+  private fun handleReorder(json: JSONObject): Response {
+    val idsArray = json.optJSONArray("ids") ?: return jsonError(Response.Status.BAD_REQUEST, "缺少 ids")
+    val ids = mutableListOf<Long>()
+    for (i in 0 until idsArray.length()) {
+      ids.add(idsArray.optLong(i))
+    }
+    runBlocking { cameraRepository.reorderByIds(ids) }
+    return jsonOk(JSONObject().put("reordered", true))
+  }
+
+  private fun handleBatchImport(json: JSONObject): Response {
+    val arr = json.optJSONArray("cameras") ?: return jsonError(Response.Status.BAD_REQUEST, "缺少 cameras 数组")
+    val replaceExisting = json.optBoolean("replaceExisting", false)
+    val entries = mutableListOf<CameraImportEntry>()
+    for (i in 0 until arr.length()) {
+      val item = arr.optJSONObject(i) ?: continue
+      entries.add(
+        CameraImportEntry(
+          name = item.optString("name", ""),
+          rtspUrl = item.optString("rtspUrl", ""),
+          enabled = item.optBoolean("enabled", true),
+          useTcp = item.optBoolean("useTcp", true),
+        )
+      )
+    }
+    val res = runBlocking { cameraRepository.batchImport(entries, replaceExisting) }
+    return res.fold(
+      onSuccess = { count -> jsonOk(JSONObject().put("imported", count)) },
+      onFailure = { err -> jsonError(Response.Status.BAD_REQUEST, err.message ?: "导入失败") },
+    )
+  }
+
+  private fun handleUpdateSettings(json: JSONObject): Response {
+    runBlocking {
+      if (json.has("gridMode")) {
+        delegate.updateGridMode(GridLayoutMode.fromCode(json.optString("gridMode")))
+      }
+      if (json.has("audioMode")) {
+        delegate.updateAudioMode(AudioMode.fromCode(json.optString("audioMode")))
+      }
+      if (json.has("scaleMode")) {
+        delegate.updateScaleMode(ScaleMode.fromCode(json.optString("scaleMode")))
+      }
+      if (json.has("autoReconnect")) {
+        delegate.updateAutoReconnect(json.optBoolean("autoReconnect"))
+      }
+      if (json.has("showOsdOverlay")) {
+        delegate.updateShowOsd(json.optBoolean("showOsdOverlay"))
+      }
+    }
+    return jsonOk(JSONObject().put("updated", true))
+  }
+
+  private fun handleRemoteControl(json: JSONObject): Response {
+    if (json.has("pageDelta")) {
+      delegate.onRemotePageDelta(json.optInt("pageDelta", 0))
+    }
+    if (json.has("focusedCameraId")) {
+      val camId = json.optLong("focusedCameraId", -1L)
+      delegate.onRemoteFocusCamera(if (camId > 0L) camId else null)
+    }
+    return jsonOk(JSONObject().put("ok", true))
+  }
+
+  private fun readJsonBody(session: IHTTPSession): JSONObject {
+    val contentLength = session.headers["content-length"]?.toIntOrNull() ?: 0
+    val raw =
+      if (contentLength > 0) {
+        val buffer = ByteArray(contentLength)
+        var totalRead = 0
+        val stream = session.inputStream
+        while (totalRead < contentLength) {
+          val read = stream.read(buffer, totalRead, contentLength - totalRead)
+          if (read <= 0) break
+          totalRead += read
+        }
+        String(buffer, 0, totalRead, Charsets.UTF_8)
+      } else {
+        val files = HashMap<String, String>()
+        session.parseBody(files)
+        files["postData"]
+          ?: files["content"]?.let { path ->
+            val file = File(path)
+            if (file.exists()) file.readText(Charsets.UTF_8) else path
+          }
+          ?: "{}"
+      }
+    return JSONObject(if (raw.isBlank()) "{}" else raw)
+  }
+
+  private fun jsonOk(json: JSONObject): Response {
+    return addCors(newFixedLengthResponse(Response.Status.OK, "application/json; charset=utf-8", json.toString()))
+  }
+
+  private fun jsonError(status: Response.Status, message: String): Response {
+    val payload = JSONObject().put("error", message).toString()
+    return addCors(newFixedLengthResponse(status, "application/json; charset=utf-8", payload))
+  }
+
+  private fun addCors(response: Response): Response {
+    response.addHeader("Access-Control-Allow-Origin", "*")
+    response.addHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+    response.addHeader("Access-Control-Allow-Headers", "Content-Type, X-Access-Pin")
+    response.addHeader("Cache-Control", "no-store")
+    return response
+  }
+}

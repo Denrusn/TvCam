@@ -1,0 +1,6 @@
+{
+  "name": "局域网监控",
+  "description": "安卓电视局域网RTSP网络摄像头多宫格监控应用，支持扫码进入局域网Web服务配置摄像头地址、名称与排序，自由切换1/4/6/9/16宫格布局。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

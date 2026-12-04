@@ -1,0 +1,440 @@
+package com.example.ui.player
+
+import android.net.Uri
+import android.view.LayoutInflater
+import androidx.annotation.OptIn
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.VideocamOff
+import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.rtsp.RtspMediaSource
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import com.example.R
+import com.example.data.local.CameraEntity
+import com.example.model.ScaleMode
+import com.example.ui.components.TvFocusableSurface
+import com.example.ui.theme.AmberWarn
+import com.example.ui.theme.CrimsonError
+import com.example.ui.theme.EmeraldLive
+import kotlinx.coroutines.delay
+
+enum class StreamStatus {
+  CONNECTING,
+  LIVE,
+  ERROR,
+}
+
+@OptIn(UnstableApi::class)
+@Composable
+fun RtspStreamTile(
+  camera: CameraEntity,
+  slotNumber: Int,
+  isAudioEnabled: Boolean,
+  scaleMode: ScaleMode,
+  autoReconnect: Boolean,
+  reconnectDelaySec: Int,
+  showOsd: Boolean,
+  compactMode: Boolean,
+  isFullscreen: Boolean,
+  onClick: () -> Unit,
+  onFocusChanged: (Boolean) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val context = LocalContext.current
+  val lifecycleOwner = LocalLifecycleOwner.current
+
+  var status by remember(camera.id, camera.rtspUrl, camera.useTcp) {
+    mutableStateOf(StreamStatus.CONNECTING)
+  }
+  var errorText by remember(camera.id, camera.rtspUrl, camera.useTcp) {
+    mutableStateOf<String?>(null)
+  }
+  var resolutionLabel by remember(camera.id, camera.rtspUrl, camera.useTcp) {
+    mutableStateOf<String?>(null)
+  }
+  var retryNonce by remember(camera.id, camera.rtspUrl, camera.useTcp) {
+    mutableIntStateOf(0)
+  }
+  var isTileFocused by remember { mutableStateOf(false) }
+
+  val player =
+    remember(camera.id, camera.rtspUrl, camera.useTcp) {
+      val loadControl =
+        DefaultLoadControl.Builder()
+          .setBufferDurationsMs(
+            /* minBufferMs = */ 500,
+            /* maxBufferMs = */ 2200,
+            /* bufferForPlaybackMs = */ 250,
+            /* bufferForPlaybackAfterRebufferMs = */ 500,
+          )
+          .build()
+
+      ExoPlayer.Builder(context)
+        .setLoadControl(loadControl)
+        .build()
+        .apply {
+          playWhenReady = true
+          volume = if (isAudioEnabled) 1f else 0f
+        }
+    }
+
+  LaunchedEffect(player, isAudioEnabled) {
+    player.volume = if (isAudioEnabled) 1f else 0f
+  }
+
+  LaunchedEffect(player, camera.rtspUrl, camera.useTcp, retryNonce) {
+    status = StreamStatus.CONNECTING
+    errorText = null
+    val uri = runCatching { Uri.parse(camera.rtspUrl.trim()) }.getOrNull()
+    if (uri == null || camera.rtspUrl.isBlank()) {
+      status = StreamStatus.ERROR
+      errorText = "流地址格式无效"
+      return@LaunchedEffect
+    }
+    val mediaItem = MediaItem.fromUri(uri)
+    val lower = camera.rtspUrl.trim().lowercase()
+    if (lower.startsWith("rtsp://") || lower.startsWith("rtsps://")) {
+      val source =
+        RtspMediaSource.Factory()
+          .setForceUseRtpTcp(camera.useTcp)
+          .setTimeoutMs(8000L)
+          .createMediaSource(mediaItem)
+      player.setMediaSource(source)
+    } else {
+      player.setMediaItem(mediaItem)
+    }
+    player.prepare()
+    player.playWhenReady = true
+  }
+
+  // Auto-reconnect loop when stream fails or disconnects
+  LaunchedEffect(status, autoReconnect, reconnectDelaySec) {
+    if (status == StreamStatus.ERROR && autoReconnect) {
+      delay(reconnectDelaySec * 1000L)
+      retryNonce++
+    }
+  }
+
+  DisposableEffect(player) {
+    val listener =
+      object : Player.Listener {
+        override fun onPlaybackStateChanged(playbackState: Int) {
+          when (playbackState) {
+            Player.STATE_BUFFERING -> {
+              if (status != StreamStatus.LIVE) {
+                status = StreamStatus.CONNECTING
+              }
+            }
+            Player.STATE_READY -> {
+              status = StreamStatus.LIVE
+              errorText = null
+            }
+            Player.STATE_ENDED -> {
+              status = StreamStatus.ERROR
+              errorText = "连接已断开"
+            }
+            Player.STATE_IDLE -> Unit
+          }
+        }
+
+        override fun onVideoSizeChanged(videoSize: VideoSize) {
+          if (videoSize.width > 0 && videoSize.height > 0) {
+            resolutionLabel = "${videoSize.width}×${videoSize.height}"
+          }
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+          status = StreamStatus.ERROR
+          errorText =
+            when (error.errorCode) {
+              PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "连接超时"
+              PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED -> "网络无法连接"
+              PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "认证失败或拒绝访问"
+              else -> "视频流加载失败"
+            }
+        }
+      }
+    player.addListener(listener)
+
+    val lifecycleObserver = LifecycleEventObserver { _, event ->
+      when (event) {
+        Lifecycle.Event.ON_START -> {
+          player.playWhenReady = true
+        }
+        Lifecycle.Event.ON_STOP -> {
+          player.playWhenReady = false
+        }
+        else -> Unit
+      }
+    }
+    lifecycleOwner.lifecycle.addObserver(lifecycleObserver)
+
+    onDispose {
+      lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
+      player.removeListener(listener)
+      player.release()
+    }
+  }
+
+  TvFocusableSurface(
+    onClick = onClick,
+    shape = RoundedCornerShape(if (isFullscreen) 0.dp else 8.dp),
+    containerColor = Color.Black,
+    focusedBorderWidth = 3.dp,
+    onFocusStateChanged = { focused ->
+      isTileFocused = focused
+      onFocusChanged(focused)
+    },
+    modifier = modifier.testTag("camera_tile_${camera.id}"),
+  ) { focused ->
+    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+      AndroidView(
+        factory = { ctx ->
+          val view =
+            LayoutInflater.from(ctx).inflate(R.layout.rtsp_player_view, null, false) as PlayerView
+          view.player = player
+          view.resizeMode =
+            if (scaleMode == ScaleMode.FILL) AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+            else AspectRatioFrameLayout.RESIZE_MODE_FIT
+          view
+        },
+        update = { view ->
+          if (view.player !== player) view.player = player
+          view.resizeMode =
+            if (scaleMode == ScaleMode.FILL) AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+            else AspectRatioFrameLayout.RESIZE_MODE_FIT
+        },
+        modifier = Modifier.fillMaxSize(),
+      )
+
+      // Center connecting / error state overlay
+      when (status) {
+        StreamStatus.CONNECTING -> {
+          Column(
+            modifier = Modifier.align(Alignment.Center),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            CircularProgressIndicator(
+              modifier = Modifier.size(if (compactMode) 20.dp else 28.dp),
+              strokeWidth = 2.5.dp,
+              color = MaterialTheme.colorScheme.primary,
+            )
+            if (!compactMode) {
+              Text(
+                text = "正在连接...",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+        }
+        StreamStatus.ERROR -> {
+          Column(
+            modifier =
+              Modifier.align(Alignment.Center)
+                .background(Color.Black.copy(alpha = 0.72f), RoundedCornerShape(10.dp))
+                .padding(horizontal = if (compactMode) 8.dp else 14.dp, vertical = if (compactMode) 6.dp else 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Filled.WarningAmber,
+              contentDescription = "连接异常",
+              tint = CrimsonError,
+              modifier = Modifier.size(if (compactMode) 18.dp else 24.dp),
+            )
+            Text(
+              text = errorText ?: "连接中断",
+              fontSize = if (compactMode) 10.sp else 12.sp,
+              color = Color.White,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+            if (autoReconnect && !compactMode) {
+              Text(
+                text = "${reconnectDelaySec}秒后自动重连",
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+        }
+        StreamStatus.LIVE -> Unit
+      }
+
+      // Top OSD Bar (Always shown on focus or when OSD is enabled)
+      if (showOsd || focused) {
+        Row(
+          modifier =
+            Modifier.align(Alignment.TopCenter)
+              .fillMaxWidth()
+              .padding(if (compactMode) 4.dp else 8.dp),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          // Left: Live dot + Slot number + Camera Name
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier =
+              Modifier.clip(RoundedCornerShape(6.dp))
+                .background(Color.Black.copy(alpha = 0.68f))
+                .padding(horizontal = if (compactMode) 6.dp else 8.dp, vertical = 4.dp),
+          ) {
+            val dotColor =
+              when (status) {
+                StreamStatus.LIVE -> EmeraldLive
+                StreamStatus.CONNECTING -> AmberWarn
+                StreamStatus.ERROR -> CrimsonError
+              }
+            Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(dotColor))
+            Spacer(modifier = Modifier.width(5.dp))
+            Text(
+              text = "#$slotNumber ${camera.name}",
+              fontSize = if (compactMode) 10.sp else 12.sp,
+              fontWeight = FontWeight.SemiBold,
+              color = Color.White,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+
+          // Right: Protocol / Resolution / Audio indicator
+          if (!compactMode) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(4.dp),
+              modifier =
+                Modifier.clip(RoundedCornerShape(6.dp))
+                  .background(Color.Black.copy(alpha = 0.68f))
+                  .padding(horizontal = 7.dp, vertical = 4.dp),
+            ) {
+              Text(
+                text = buildString {
+                  append(if (camera.useTcp) "TCP" else "UDP")
+                  if (resolutionLabel != null) {
+                    append(" · ")
+                    append(resolutionLabel)
+                  }
+                },
+                fontSize = 10.sp,
+                color = Color(0xFFCBD5E1),
+              )
+              Icon(
+                imageVector =
+                  if (isAudioEnabled) Icons.AutoMirrored.Filled.VolumeUp
+                  else Icons.AutoMirrored.Filled.VolumeOff,
+                contentDescription = if (isAudioEnabled) "音频开启" else "静音",
+                tint = if (isAudioEnabled) MaterialTheme.colorScheme.primary else Color(0xFF94A3B8),
+                modifier = Modifier.size(13.dp),
+              )
+            }
+          }
+        }
+      }
+
+      // Bottom focus prompt for TV D-pad users
+      if (isTileFocused && !isFullscreen && !compactMode) {
+        Text(
+          text = "按确认键全屏聚焦",
+          fontSize = 11.sp,
+          color = MaterialTheme.colorScheme.primary,
+          modifier =
+            Modifier.align(Alignment.BottomEnd)
+              .padding(8.dp)
+              .clip(RoundedCornerShape(6.dp))
+              .background(Color.Black.copy(alpha = 0.78f))
+              .padding(horizontal = 8.dp, vertical = 3.dp),
+        )
+      }
+    }
+  }
+}
+
+@Composable
+fun EmptyChannelTile(
+  slotNumber: Int,
+  compactMode: Boolean,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  TvFocusableSurface(
+    onClick = onClick,
+    shape = RoundedCornerShape(8.dp),
+    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f),
+    modifier = modifier.testTag("empty_slot_$slotNumber"),
+  ) { focused ->
+    Column(
+      modifier = Modifier.fillMaxSize().padding(8.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.Center,
+    ) {
+      Icon(
+        imageVector = Icons.Filled.VideocamOff,
+        contentDescription = "空通道",
+        tint =
+          if (focused) MaterialTheme.colorScheme.primary
+          else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+        modifier = Modifier.size(if (compactMode) 18.dp else 26.dp),
+      )
+      if (!compactMode) {
+        Text(
+          text = "通道 #$slotNumber · 点击添加",
+          fontSize = 11.sp,
+          color =
+            if (focused) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+          modifier = Modifier.padding(top = 4.dp),
+        )
+      }
+    }
+  }
+}
