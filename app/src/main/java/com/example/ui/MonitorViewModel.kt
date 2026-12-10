@@ -14,14 +14,23 @@ import com.example.model.ScaleMode
 import com.example.network.LanServerDelegate
 import com.example.network.LanServerManager
 import com.example.network.LanServerUiState
+import com.example.update.AppUpdateManager
+import com.example.update.ReleaseInfo
+import com.example.update.UpdateCheckResult
+import com.example.update.UpdateUiState
+import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.ceil
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -67,6 +76,13 @@ class MonitorViewModel(application: Application) : AndroidViewModel(application)
 
   private val latestSettings = MutableStateFlow(MonitorSettings())
 
+  private val _updateState = MutableStateFlow<UpdateUiState>(UpdateUiState.Idle)
+  val updateState: StateFlow<UpdateUiState> = _updateState.asStateFlow()
+
+  private var ignoredUpdateTag: String? = null
+  private var downloadJob: Job? = null
+  private var downloadCancelled = AtomicBoolean(false)
+
   private val lanDelegate =
     object : LanServerDelegate {
       override fun getCurrentSettings(): MonitorSettings = latestSettings.value
@@ -93,6 +109,20 @@ class MonitorViewModel(application: Application) : AndroidViewModel(application)
 
       override suspend fun updateShowOsd(show: Boolean) {
         settingsRepository.setShowOsdOverlay(show)
+      }
+
+      override suspend fun updateUpdateSettings(
+        autoCheckUpdate: Boolean?,
+        mirrorPrefix: String?,
+        authToken: String?,
+      ) {
+        if (autoCheckUpdate != null) settingsRepository.setAutoCheckUpdate(autoCheckUpdate)
+        if (mirrorPrefix != null) settingsRepository.setUpdateMirrorPrefix(mirrorPrefix)
+        if (authToken != null) settingsRepository.setUpdateAuthToken(authToken)
+      }
+
+      override fun onRemoteCheckUpdate() {
+        checkForUpdates(manual = true)
       }
 
       override fun onRemotePageDelta(delta: Int) {
@@ -187,6 +217,16 @@ class MonitorViewModel(application: Application) : AndroidViewModel(application)
         } else {
           delay(1000L)
         }
+      }
+    }
+
+    // Auto-check for app updates shortly after startup
+    viewModelScope.launch {
+      val initialSettings = settingsRepository.settingsFlow.first()
+      latestSettings.value = initialSettings
+      if (initialSettings.autoCheckUpdate) {
+        delay(2500L)
+        checkForUpdates(manual = false)
       }
     }
   }
@@ -304,6 +344,133 @@ class MonitorViewModel(application: Application) : AndroidViewModel(application)
 
   fun setShowClockHud(show: Boolean) {
     viewModelScope.launch { settingsRepository.setShowClockHud(show) }
+  }
+
+  fun setAutoCheckUpdate(enabled: Boolean) {
+    viewModelScope.launch { settingsRepository.setAutoCheckUpdate(enabled) }
+  }
+
+  fun checkForUpdates(manual: Boolean = true) {
+    val cur = _updateState.value
+    if (cur is UpdateUiState.Checking || cur is UpdateUiState.Downloading) return
+    viewModelScope.launch {
+      if (manual) {
+        _updateState.value = UpdateUiState.Checking
+      }
+      val settings = settingsRepository.settingsFlow.first()
+      when (val result = AppUpdateManager.checkForUpdate(githubToken = settings.updateAuthToken)) {
+        is UpdateCheckResult.UpdateAvailable -> {
+          if (manual || result.release.tagName != ignoredUpdateTag) {
+            _updateState.value = UpdateUiState.Available(result.release)
+          }
+        }
+        is UpdateCheckResult.UpToDate -> {
+          if (manual) {
+            _updateState.value = UpdateUiState.UpToDate(result.currentVersionName, result.currentVersionCode)
+          }
+        }
+        is UpdateCheckResult.Error -> {
+          if (manual) {
+            _updateState.value = UpdateUiState.Error(result.message)
+          }
+        }
+      }
+    }
+  }
+
+  fun startUpdateDownload(release: ReleaseInfo) {
+    downloadJob?.cancel()
+    val cancelFlag = AtomicBoolean(false)
+    downloadCancelled = cancelFlag
+    _updateState.value = UpdateUiState.Downloading(release, 0L, release.assetSizeBytes)
+
+    downloadJob =
+      viewModelScope.launch {
+        val settings = settingsRepository.settingsFlow.first()
+        val result =
+          AppUpdateManager.downloadApk(
+            context = getApplication(),
+            release = release,
+            mirrorPrefix = settings.updateMirrorPrefix,
+            githubToken = settings.updateAuthToken,
+            cancelled = cancelFlag,
+            onProgress = { downloaded, total ->
+              _updateState.value = UpdateUiState.Downloading(release, downloaded, total)
+            },
+          )
+        result.fold(
+          onSuccess = { apkFile ->
+            val canInstall = AppUpdateManager.canInstallPackages(getApplication())
+            _updateState.value =
+              UpdateUiState.ReadyToInstall(
+                release = release,
+                apkFile = apkFile,
+                needsPermission = !canInstall,
+              )
+            if (canInstall) {
+              launchApkInstaller(apkFile)
+            }
+          },
+          onFailure = { err ->
+            if (cancelFlag.get()) {
+              _updateState.value = UpdateUiState.Idle
+            } else {
+              _updateState.value =
+                UpdateUiState.Error(
+                  message = err.message ?: "下载安装包失败",
+                  failedRelease = release,
+                )
+            }
+          },
+        )
+      }
+  }
+
+  fun cancelUpdateDownload() {
+    downloadCancelled.set(true)
+    downloadJob?.cancel()
+    downloadJob = null
+    _updateState.value = UpdateUiState.Idle
+  }
+
+  fun dismissUpdateDialog(ignoreCurrentRelease: Boolean = false) {
+    val cur = _updateState.value
+    if (ignoreCurrentRelease && cur is UpdateUiState.Available) {
+      ignoredUpdateTag = cur.release.tagName
+    }
+    if (cur !is UpdateUiState.Downloading) {
+      _updateState.value = UpdateUiState.Idle
+    }
+  }
+
+  fun installDownloadedApk(forceAttempt: Boolean = false) {
+    val cur = _updateState.value as? UpdateUiState.ReadyToInstall ?: return
+    val canInstall = AppUpdateManager.canInstallPackages(getApplication())
+    if (!canInstall && !forceAttempt) {
+      _updateState.value = cur.copy(needsPermission = true)
+      openUnknownSourcesSettings()
+      return
+    }
+    _updateState.value = cur.copy(needsPermission = false)
+    launchApkInstaller(cur.apkFile)
+  }
+
+  fun openUnknownSourcesSettings() {
+    val ctx = getApplication<Application>()
+    runCatching {
+      ctx.startActivity(AppUpdateManager.createUnknownSourcesIntent(ctx))
+    }.onFailure {
+      showMessage("无法打开未知来源授权页，请尝试直接安装或在系统设置中允许安装未知应用")
+    }
+  }
+
+  private fun launchApkInstaller(apkFile: File) {
+    val ctx = getApplication<Application>()
+    runCatching {
+      ctx.startActivity(AppUpdateManager.createInstallIntent(ctx, apkFile))
+    }.onFailure { err ->
+      showMessage("调起系统安装器失败: ${err.message ?: "未知错误"}")
+    }
   }
 
   fun addCamera(

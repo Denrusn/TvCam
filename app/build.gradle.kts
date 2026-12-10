@@ -16,8 +16,14 @@ android {
     applicationId = "com.aistudio.lancamtv.kxpvqm"
     minSdk = 24
     targetSdk = 36
-    versionCode = 1
-    versionName = "1.0"
+    val ciVersionCode =
+      System.getenv("APP_VERSION_CODE")?.toIntOrNull()
+        ?: (project.findProperty("APP_VERSION_CODE") as? String)?.toIntOrNull()
+    val ciVersionName =
+      System.getenv("APP_VERSION_NAME")?.takeIf { it.isNotBlank() }
+        ?: (project.findProperty("APP_VERSION_NAME") as? String)?.takeIf { it.isNotBlank() }
+    versionCode = ciVersionCode ?: 2
+    versionName = ciVersionName ?: "1.0.1"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

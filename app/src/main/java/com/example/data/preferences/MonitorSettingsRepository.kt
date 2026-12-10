@@ -30,6 +30,9 @@ data class MonitorSettings(
   val serverEnabled: Boolean = true,
   val serverPort: Int = 18680,
   val accessPin: String = "",
+  val autoCheckUpdate: Boolean = true,
+  val updateMirrorPrefix: String = "",
+  val updateAuthToken: String = "",
 )
 
 class MonitorSettingsRepository(private val context: Context) {
@@ -47,6 +50,9 @@ class MonitorSettingsRepository(private val context: Context) {
     val SERVER_ENABLED = booleanPreferencesKey("server_enabled")
     val SERVER_PORT = intPreferencesKey("server_port")
     val ACCESS_PIN = stringPreferencesKey("access_pin")
+    val AUTO_CHECK_UPDATE = booleanPreferencesKey("auto_check_update")
+    val UPDATE_MIRROR_PREFIX = stringPreferencesKey("update_mirror_prefix")
+    val UPDATE_AUTH_TOKEN = stringPreferencesKey("update_auth_token")
   }
 
   val settingsFlow: Flow<MonitorSettings> =
@@ -64,6 +70,9 @@ class MonitorSettingsRepository(private val context: Context) {
         serverEnabled = prefs[Keys.SERVER_ENABLED] ?: true,
         serverPort = (prefs[Keys.SERVER_PORT] ?: 18680).coerceIn(1024, 65535),
         accessPin = prefs[Keys.ACCESS_PIN] ?: "",
+        autoCheckUpdate = prefs[Keys.AUTO_CHECK_UPDATE] ?: true,
+        updateMirrorPrefix = prefs[Keys.UPDATE_MIRROR_PREFIX] ?: "",
+        updateAuthToken = prefs[Keys.UPDATE_AUTH_TOKEN] ?: "",
       )
     }
 
@@ -114,5 +123,17 @@ class MonitorSettingsRepository(private val context: Context) {
   suspend fun setAccessPin(pin: String) {
     val sanitized = pin.trim().take(12)
     context.monitorDataStore.edit { it[Keys.ACCESS_PIN] = sanitized }
+  }
+
+  suspend fun setAutoCheckUpdate(enabled: Boolean) {
+    context.monitorDataStore.edit { it[Keys.AUTO_CHECK_UPDATE] = enabled }
+  }
+
+  suspend fun setUpdateMirrorPrefix(prefix: String) {
+    context.monitorDataStore.edit { it[Keys.UPDATE_MIRROR_PREFIX] = prefix.trim() }
+  }
+
+  suspend fun setUpdateAuthToken(token: String) {
+    context.monitorDataStore.edit { it[Keys.UPDATE_AUTH_TOKEN] = token.trim() }
   }
 }

@@ -24,6 +24,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 10
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -47,6 +49,21 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
+      - name: Compute release version
+        run: |
+          VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            RELEASE_TAG="${GITHUB_REF_NAME}"
+            VERSION_NAME="${GITHUB_REF_NAME#v}"
+          else
+            VERSION_NAME="1.0.${GITHUB_RUN_NUMBER}"
+            RELEASE_TAG="v${VERSION_NAME}"
+          fi
+          echo "APP_VERSION_CODE=${VERSION_CODE}" >> "$GITHUB_ENV"
+          echo "APP_VERSION_NAME=${VERSION_NAME}" >> "$GITHUB_ENV"
+          echo "RELEASE_TAG=${RELEASE_TAG}" >> "$GITHUB_ENV"
+          echo "Building versionName=${VERSION_NAME} (versionCode=${VERSION_CODE}, tag=${RELEASE_TAG})"
+
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
@@ -59,25 +76,47 @@ jobs:
       - name: Build Debug APK
         run: ./gradlew :app:assembleDebug --no-daemon
 
-      - name: Rename APK artifact
+      - name: Package APK & release notes
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/LanCamTV-debug.apk
+          APK_NAME="LanCamTV-v${APP_VERSION_NAME}.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "dist/${APK_NAME}"
+          cp app/build/outputs/apk/debug/app-debug.apk "dist/LanCamTV-debug.apk"
+          COMMIT_LOG=$(git log -n 5 --pretty=format:"- %s (%h)" || echo "- 自动构建发布")
+          {
+            echo "<!-- versionCode:${APP_VERSION_CODE} -->"
+            echo "## 局域网监控 TV v${APP_VERSION_NAME} (Build ${APP_VERSION_CODE})"
+            echo ""
+            echo "### 最近变更"
+            echo "${COMMIT_LOG}"
+            echo ""
+            echo "### 安装说明"
+            echo "- 支持在电视端 App「设置 → 检查更新」直接自动下载覆盖安装，或下载 \`${APK_NAME}\` 安装包。"
+          } > dist/release-notes.md
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: LanCamTV-debug-apk
-          path: dist/LanCamTV-debug.apk
+          path: dist/*.apk
           retention-days: 30
 
-      - name: Publish GitHub Release on Tag
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Publish GitHub Release
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG_NAME="${GITHUB_REF_NAME}"
-          gh release create "$TAG_NAME" dist/LanCamTV-debug.apk \
-            --title "局域网监控 TV $TAG_NAME" \
-            --notes "自动构建的 Android TV 局域网监控 APK 安装包。" \
-            --latest || gh release upload "$TAG_NAME" dist/LanCamTV-debug.apk --clobber
+          APK_PATH="dist/LanCamTV-v${APP_VERSION_NAME}.apk"
+          if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
+            gh release upload "${RELEASE_TAG}" "${APK_PATH}" --clobber
+            gh release edit "${RELEASE_TAG}" \
+              --title "局域网监控 TV v${APP_VERSION_NAME}" \
+              --notes-file dist/release-notes.md \
+              --latest
+          else
+            gh release create "${RELEASE_TAG}" "${APK_PATH}" \
+              --target "${GITHUB_SHA}" \
+              --title "局域网监控 TV v${APP_VERSION_NAME}" \
+              --notes-file dist/release-notes.md \
+              --latest
+          fi

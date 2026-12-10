@@ -1,6 +1,7 @@
 package com.example.network
 
 import android.os.Build
+import com.example.BuildConfig
 import com.example.data.preferences.MonitorSettings
 import com.example.data.repository.CameraImportEntry
 import com.example.data.repository.CameraRepository
@@ -31,6 +32,14 @@ interface LanServerDelegate {
   suspend fun updateAutoReconnect(enabled: Boolean)
 
   suspend fun updateShowOsd(show: Boolean)
+
+  suspend fun updateUpdateSettings(
+    autoCheckUpdate: Boolean?,
+    mirrorPrefix: String?,
+    authToken: String?,
+  ) {}
+
+  fun onRemoteCheckUpdate() {}
 
   fun onRemotePageDelta(delta: Int)
 
@@ -98,6 +107,10 @@ class LanConfigServer(
         uri == "/api/cameras/batch" && method == Method.POST -> handleBatchImport(readJsonBody(session))
         uri == "/api/settings" && method == Method.POST -> handleUpdateSettings(readJsonBody(session))
         uri == "/api/control" && method == Method.POST -> handleRemoteControl(readJsonBody(session))
+        uri == "/api/update/check" && method == Method.POST -> {
+          delegate.onRemoteCheckUpdate()
+          jsonOk(JSONObject().put("checking", true))
+        }
         else -> jsonError(Response.Status.NOT_FOUND, "未知接口: $uri")
       }
     } catch (e: Exception) {
@@ -135,6 +148,9 @@ class LanConfigServer(
         .put("reconnectDelaySec", settings.reconnectDelaySec)
         .put("carouselIntervalSec", settings.carouselIntervalSec)
         .put("showOsdOverlay", settings.showOsdOverlay)
+        .put("autoCheckUpdate", settings.autoCheckUpdate)
+        .put("updateMirrorPrefix", settings.updateMirrorPrefix)
+        .put("hasUpdateAuthToken", settings.updateAuthToken.isNotEmpty())
 
     val serverInfo =
       JSONObject()
@@ -142,6 +158,8 @@ class LanConfigServer(
         .put("port", listeningPort)
         .put("currentPage", delegate.getCurrentPage())
         .put("focusedCameraId", delegate.getFocusedCameraId() ?: -1L)
+        .put("versionName", BuildConfig.VERSION_NAME)
+        .put("versionCode", BuildConfig.VERSION_CODE)
 
     return jsonOk(
       JSONObject()
@@ -232,6 +250,17 @@ class LanConfigServer(
       }
       if (json.has("showOsdOverlay")) {
         delegate.updateShowOsd(json.optBoolean("showOsdOverlay"))
+      }
+      if (
+        json.has("autoCheckUpdate") ||
+          json.has("updateMirrorPrefix") ||
+          json.has("updateAuthToken")
+      ) {
+        delegate.updateUpdateSettings(
+          autoCheckUpdate = if (json.has("autoCheckUpdate")) json.optBoolean("autoCheckUpdate") else null,
+          mirrorPrefix = if (json.has("updateMirrorPrefix")) json.optString("updateMirrorPrefix") else null,
+          authToken = if (json.has("updateAuthToken")) json.optString("updateAuthToken") else null,
+        )
       }
     }
     return jsonOk(JSONObject().put("updated", true))

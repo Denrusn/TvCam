@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.data.preferences.MonitorSettings
 import com.example.model.AudioMode
 import com.example.model.GridLayoutMode
@@ -59,6 +60,8 @@ fun SettingsOverlay(
   onToggleOsd: (Boolean) -> Unit,
   onToggleClock: (Boolean) -> Unit,
   onSelectServerPort: (Int) -> Unit,
+  onToggleAutoCheckUpdate: (Boolean) -> Unit,
+  onCheckUpdateNow: () -> Unit,
   onClose: () -> Unit,
 ) {
   BackHandler { onClose() }
@@ -240,6 +243,34 @@ fun SettingsOverlay(
             ) {
               Text("端口 $port")
             }
+          }
+        }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+
+        SettingSectionTitle("软件版本与更新")
+        SettingSwitchRow(
+          title = "启动时自动检查更新",
+          subtitle = "自动检测 GitHub Release 新版本并提示下载安装",
+          checked = settings.autoCheckUpdate,
+          onCheckedChange = onToggleAutoCheckUpdate,
+        )
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text(
+            text = "当前版本：v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          TvActionButton(
+            onClick = onCheckUpdateNow,
+            selected = true,
+            modifier = Modifier.testTag("settings_check_update_button"),
+          ) {
+            Text("立即检查更新")
           }
         }
       }

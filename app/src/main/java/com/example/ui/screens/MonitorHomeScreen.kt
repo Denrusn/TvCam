@@ -91,6 +91,7 @@ import com.example.ui.components.TvActionButton
 import com.example.ui.player.CameraGridBoard
 import com.example.ui.player.HeadlessStreamHost
 import com.example.ui.theme.EmeraldLive
+import com.example.update.UpdateUiState
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -99,6 +100,7 @@ import kotlinx.coroutines.delay
 @Composable
 fun MonitorHomeScreen(viewModel: MonitorViewModel) {
   val state by viewModel.uiState.collectAsStateWithLifecycle()
+  val updateState by viewModel.updateState.collectAsStateWithLifecycle()
   val context = LocalContext.current
   val snackbarHostState = remember { SnackbarHostState() }
   var showQuickAddDialog by remember { mutableStateOf(false) }
@@ -433,6 +435,8 @@ fun MonitorHomeScreen(viewModel: MonitorViewModel) {
               onToggleOsd = viewModel::setShowOsdOverlay,
               onToggleClock = viewModel::setShowClockHud,
               onSelectServerPort = viewModel::setServerPort,
+              onToggleAutoCheckUpdate = viewModel::setAutoCheckUpdate,
+              onCheckUpdateNow = { viewModel.checkForUpdates(manual = true) },
               onClose = viewModel::closeOverlay,
             )
           }
@@ -454,6 +458,27 @@ fun MonitorHomeScreen(viewModel: MonitorViewModel) {
                 else onError(res.exceptionOrNull()?.message ?: "添加失败")
               }
             },
+          )
+        }
+      }
+
+      if (updateState !is UpdateUiState.Idle) {
+        androidx.compose.ui.window.Dialog(
+          onDismissRequest = {
+            if (updateState !is UpdateUiState.Downloading) {
+              viewModel.dismissUpdateDialog(ignoreCurrentRelease = updateState is UpdateUiState.Available)
+            }
+          },
+          properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+          UpdateDialog(
+            state = updateState,
+            onConfirmDownload = viewModel::startUpdateDownload,
+            onCancelDownload = viewModel::cancelUpdateDownload,
+            onInstallApk = viewModel::installDownloadedApk,
+            onOpenPermissionSettings = viewModel::openUnknownSourcesSettings,
+            onRetryCheck = { viewModel.checkForUpdates(manual = true) },
+            onDismiss = viewModel::dismissUpdateDialog,
           )
         }
       }

@@ -545,6 +545,28 @@ object LanWebUiHtml {
       </div>
       <div id="cameraList" class="cam-list"></div>
     </div>
+
+    <!-- App Update & Mirror Config -->
+    <div class="card">
+      <div class="card-title">
+        <span>电视应用检查更新</span>
+        <span class="badge" id="appVersionBadge">v-</span>
+      </div>
+      <div class="row-2 form-row">
+        <div>
+          <label for="updateMirrorInput">下载加速镜像前缀（可选，国内访问慢时填写）</label>
+          <input id="updateMirrorInput" type="text" placeholder="例如：https://ghfast.top/" />
+        </div>
+        <div>
+          <label for="updateTokenInput">GitHub 访问令牌（可选，私有仓库时填写）</label>
+          <input id="updateTokenInput" type="password" placeholder="留空则保持当前配置" />
+        </div>
+      </div>
+      <div class="row-2">
+        <button class="btn btn-ghost" type="button" onclick="saveUpdateConfig()">保存更新配置</button>
+        <button class="btn btn-primary" type="button" onclick="triggerTvUpdateCheck()">让电视立即检查更新</button>
+      </div>
+    </div>
   </div>
 
   <!-- Edit Modal -->
@@ -710,6 +732,12 @@ object LanWebUiHtml {
       document.getElementById('serverSubtitle').textContent =
         (info.deviceName || 'Android TV') + ' · 已启用 ' + enabledCams.length + '/' + cams.length + ' 路';
       document.getElementById('camCount').textContent = String(cams.length);
+      document.getElementById('appVersionBadge').textContent =
+        'v' + (info.versionName || '1.0') + ' (Build ' + (info.versionCode || 1) + ')' + (settings.hasUpdateAuthToken ? ' · 已配令牌' : '');
+      const mirrorEl = document.getElementById('updateMirrorInput');
+      if (mirrorEl && document.activeElement !== mirrorEl) {
+        mirrorEl.value = settings.updateMirrorPrefix || '';
+      }
 
       const grid = getActiveGridInfo();
       const totalPages = Math.max(1, Math.ceil(enabledCams.length / grid.slots));
@@ -1349,6 +1377,22 @@ object LanWebUiHtml {
           body: JSON.stringify(ctrl)
         });
         if (!silent) showToast('指令已发送至电视');
+      } catch (e) { showToast(e.message); }
+    }
+
+    async function saveUpdateConfig() {
+      const mirror = document.getElementById('updateMirrorInput').value.trim();
+      const token = document.getElementById('updateTokenInput').value.trim();
+      const patch = { updateMirrorPrefix: mirror };
+      if (token) patch.updateAuthToken = token;
+      await updateSettings(patch);
+      document.getElementById('updateTokenInput').value = '';
+    }
+
+    async function triggerTvUpdateCheck() {
+      try {
+        await apiFetch('/api/update/check', { method: 'POST', body: '{}' });
+        showToast('已通知电视端检查更新，请查看电视屏幕');
       } catch (e) { showToast(e.message); }
     }
 

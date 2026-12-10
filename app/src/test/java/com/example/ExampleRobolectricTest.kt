@@ -17,6 +17,7 @@ import com.example.network.QrCodeGenerator
 import com.example.network.StreamFrameHub
 import com.example.network.StreamFrameSource
 import com.example.network.StreamRuntimeInfo
+import com.example.update.AppUpdateManager
 import fi.iki.elonen.NanoHTTPD
 import java.net.HttpURLConnection
 import java.net.URL
@@ -254,5 +255,39 @@ class ExampleRobolectricTest {
     } finally {
       server.stop()
     }
+  }
+
+  @Test
+  fun `app update manager parses github release and compares version codes and semver`() {
+    val sampleJson =
+      """
+      {
+        "tag_name": "v1.0.12",
+        "name": "局域网监控 TV v1.0.12",
+        "html_url": "https://github.com/Denrusn/TvCam/releases/tag/v1.0.12",
+        "body": "<!-- versionCode:112 -->\n## 更新内容\n- 新增自动更新",
+        "assets": [
+          {
+            "name": "LanCamTV-v1.0.12.apk",
+            "size": 21101050,
+            "url": "https://api.github.com/repos/Denrusn/TvCam/releases/assets/999",
+            "browser_download_url": "https://github.com/Denrusn/TvCam/releases/download/v1.0.12/LanCamTV-v1.0.12.apk"
+          }
+        ]
+      }
+      """.trimIndent()
+
+    val release = AppUpdateManager.parseReleaseJson(sampleJson)
+    assertNotNull(release)
+    assertEquals("v1.0.12", release!!.tagName)
+    assertEquals("1.0.12", release.versionName)
+    assertEquals(112, release.versionCode)
+    assertEquals("LanCamTV-v1.0.12.apk", release.assetName)
+    assertTrue(AppUpdateManager.isNewerVersion(release, currentVersionCode = 105, currentVersionName = "1.0.5"))
+    assertTrue(!AppUpdateManager.isNewerVersion(release, currentVersionCode = 112, currentVersionName = "1.0.12"))
+
+    val noCodeRelease = release.copy(versionCode = null, versionName = "1.2.0")
+    assertTrue(AppUpdateManager.isNewerVersion(noCodeRelease, currentVersionCode = 999, currentVersionName = "1.0.12"))
+    assertTrue(!AppUpdateManager.isNewerVersion(noCodeRelease, currentVersionCode = 999, currentVersionName = "1.2.0"))
   }
 }
