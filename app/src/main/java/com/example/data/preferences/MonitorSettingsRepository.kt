@@ -33,6 +33,7 @@ data class MonitorSettings(
   val autoCheckUpdate: Boolean = true,
   val updateMirrorPrefix: String = "",
   val updateAuthToken: String = "",
+  val preferSubStreamInGrid: Boolean = true,
 )
 
 class MonitorSettingsRepository(private val context: Context) {
@@ -53,6 +54,7 @@ class MonitorSettingsRepository(private val context: Context) {
     val AUTO_CHECK_UPDATE = booleanPreferencesKey("auto_check_update")
     val UPDATE_MIRROR_PREFIX = stringPreferencesKey("update_mirror_prefix")
     val UPDATE_AUTH_TOKEN = stringPreferencesKey("update_auth_token")
+    val PREFER_SUB_STREAM_IN_GRID = booleanPreferencesKey("prefer_sub_stream_in_grid")
   }
 
   val settingsFlow: Flow<MonitorSettings> =
@@ -73,6 +75,7 @@ class MonitorSettingsRepository(private val context: Context) {
         autoCheckUpdate = prefs[Keys.AUTO_CHECK_UPDATE] ?: true,
         updateMirrorPrefix = prefs[Keys.UPDATE_MIRROR_PREFIX] ?: "",
         updateAuthToken = prefs[Keys.UPDATE_AUTH_TOKEN] ?: "",
+        preferSubStreamInGrid = prefs[Keys.PREFER_SUB_STREAM_IN_GRID] ?: true,
       )
     }
 
@@ -135,5 +138,9 @@ class MonitorSettingsRepository(private val context: Context) {
 
   suspend fun setUpdateAuthToken(token: String) {
     context.monitorDataStore.edit { it[Keys.UPDATE_AUTH_TOKEN] = token.trim() }
+  }
+
+  suspend fun setPreferSubStreamInGrid(preferSub: Boolean) {
+    context.monitorDataStore.edit { it[Keys.PREFER_SUB_STREAM_IN_GRID] = preferSub }
   }
 }

@@ -92,6 +92,7 @@ fun CameraGridBoard(
       onClick = { onCameraClick(fullscreenCamera) },
       onFocusChanged = { focused -> onCameraFocusChanged(fullscreenCamera.id, focused) },
       modifier = tileModifier,
+      streamUrl = fullscreenCamera.effectiveStreamUrl(preferSubStream = false),
     )
     return
   }
@@ -353,6 +354,8 @@ private fun GridSlotContent(
         AudioMode.ALL_UNMUTED -> true
         AudioMode.FOCUSED_ONLY -> activeTileCameraId == camera.id
       }
+    val preferSubStream =
+      settings.preferSubStreamInGrid && settings.gridMode != GridLayoutMode.ONE
     RtspStreamTile(
       camera = camera,
       slotNumber = slotNumber,
@@ -366,6 +369,7 @@ private fun GridSlotContent(
       onClick = { onCameraClick(camera) },
       onFocusChanged = { focused -> onCameraFocusChanged(camera.id, focused) },
       modifier = modifier,
+      streamUrl = camera.effectiveStreamUrl(preferSubStream = preferSubStream),
     )
   }
 }

@@ -12,4 +12,19 @@ data class CameraEntity(
   val enabled: Boolean = true,
   val useTcp: Boolean = true,
   val createdAt: Long = System.currentTimeMillis(),
-)
+  val subRtspUrl: String = "",
+  val onvifXAddr: String = "",
+  val onvifMediaXAddr: String = "",
+  val onvifPtzXAddr: String = "",
+  val onvifUsername: String = "",
+  val onvifPassword: String = "",
+  val onvifProfileToken: String = "",
+  val ptzSupported: Boolean = false,
+) {
+  val isOnvif: Boolean
+    get() = onvifXAddr.isNotBlank()
+
+  fun effectiveStreamUrl(preferSubStream: Boolean): String {
+    return if (preferSubStream && subRtspUrl.isNotBlank()) subRtspUrl else rtspUrl
+  }
+}

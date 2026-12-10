@@ -460,6 +460,7 @@ object LanWebUiHtml {
             <option value="focused">电视声音: 仅聚焦</option>
             <option value="all">电视声音: 全部开启</option>
           </select>
+          <button class="btn btn-sm btn-ghost" id="subStreamToggleBtn" onclick="toggleSubStreamSetting()">多宫格: 子码流</button>
           <button class="btn btn-sm btn-ghost" id="osdToggleBtn" onclick="toggleOsdSetting()">OSD角标</button>
         </div>
       </div>
@@ -474,6 +475,52 @@ object LanWebUiHtml {
         <button class="btn btn-sm btn-ghost" onclick="stepWebFocusedCamera(1)">下一路 ▶</button>
         <button class="btn btn-sm btn-ghost" onclick="syncFocusedToTv()">同步电视聚焦此路</button>
       </div>
+
+      <div class="fullscreen-controls" id="webPtzControls" style="display:none; flex-direction:column; gap:8px;">
+        <div class="wall-group" style="justify-content:center;">
+          <span class="badge">ONVIF 云台控制</span>
+          <button class="btn btn-sm btn-ghost" onclick="webPtzMove(0, 0.5, 0)">▲ 上</button>
+          <button class="btn btn-sm btn-ghost" onclick="webPtzMove(0, -0.5, 0)">▼ 下</button>
+          <button class="btn btn-sm btn-ghost" onclick="webPtzMove(-0.5, 0, 0)">◀ 左</button>
+          <button class="btn btn-sm btn-ghost" onclick="webPtzMove(0.5, 0, 0)">▶ 右</button>
+          <button class="btn btn-sm btn-danger" onclick="webPtzStop()">■ 停止</button>
+          <button class="btn btn-sm btn-ghost" onclick="webPtzMove(0, 0, 0.5)">＋ 放大</button>
+          <button class="btn btn-sm btn-ghost" onclick="webPtzMove(0, 0, -0.5)">－ 缩小</button>
+        </div>
+        <div class="wall-group" id="webPtzPresets" style="justify-content:center;"></div>
+      </div>
+    </div>
+
+    <!-- ONVIF Auto Discovery Card -->
+    <div class="card">
+      <div class="card-title">
+        <span>ONVIF 局域网自动发现与接入</span>
+        <button class="btn btn-sm btn-active" id="onvifScanBtn" type="button" onclick="scanOnvifDevices()">扫描局域网摄像头</button>
+      </div>
+      <div id="onvifDiscoveredList" class="preset-row" style="margin-bottom:10px;">
+        <span style="font-size:12px; color:var(--muted);">支持海康、TP-Link、小米等 ONVIF 设备，点击上方「扫描」即可自动发现并拉取主/子码流与云台</span>
+      </div>
+      <div class="row-2 form-row">
+        <div>
+          <label for="onvifXAddr">ONVIF 服务地址</label>
+          <input id="onvifXAddr" type="text" placeholder="http://192.168.1.x/onvif/device_service" />
+        </div>
+        <div>
+          <label for="onvifName">显示名称（可留空自动识别）</label>
+          <input id="onvifName" type="text" placeholder="例如：客厅云台" />
+        </div>
+      </div>
+      <div class="row-2 form-row">
+        <div>
+          <label for="onvifUser">ONVIF 用户名</label>
+          <input id="onvifUser" type="text" value="admin" />
+        </div>
+        <div>
+          <label for="onvifPass">ONVIF 密码</label>
+          <input id="onvifPass" type="password" placeholder="摄像头管理密码" />
+        </div>
+      </div>
+      <button class="btn btn-primary" id="onvifProbeBtn" type="button" onclick="probeAndSaveOnvif()">自动探测主/子码流并接入电视</button>
     </div>
 
     <div class="two-col">
@@ -579,8 +626,12 @@ object LanWebUiHtml {
         <input id="editName" type="text" />
       </div>
       <div class="form-row">
-        <label for="editUrl">RTSP 地址</label>
+        <label for="editUrl">RTSP 主码流地址</label>
         <input id="editUrl" type="text" />
+      </div>
+      <div class="form-row">
+        <label for="editSubUrl">RTSP 子码流地址（可选，多宫格优先用）</label>
+        <input id="editSubUrl" type="text" />
       </div>
       <div class="row-2 form-row">
         <div>
@@ -752,6 +803,11 @@ object LanWebUiHtml {
       osdBtn.className = 'btn btn-sm ' + (showOsd ? 'btn-active' : 'btn-ghost');
       osdBtn.textContent = showOsd ? 'OSD角标: 开' : 'OSD角标: 关';
 
+      const subBtn = document.getElementById('subStreamToggleBtn');
+      const preferSub = settings.preferSubStreamInGrid !== false;
+      subBtn.className = 'btn btn-sm ' + (preferSub ? 'btn-active' : 'btn-ghost');
+      subBtn.textContent = preferSub ? '多宫格: 子码流' : '多宫格: 主码流';
+
       const gridContainer = document.getElementById('gridButtons');
       gridContainer.replaceChildren();
       GRIDS.forEach(g => {
@@ -778,15 +834,23 @@ object LanWebUiHtml {
       wallGrid.replaceChildren();
 
       const focusedCam = webFocusedId != null ? enabledCams.find(c => c.id === webFocusedId) : null;
+      const ptzBar = document.getElementById('webPtzControls');
       if (focusedCam) {
         wallGrid.className = 'wall-grid mode-1';
         fsBar.style.display = 'flex';
+        if (focusedCam.ptzSupported) {
+          ptzBar.style.display = 'flex';
+          loadWebPtzPresets(focusedCam.id);
+        } else {
+          ptzBar.style.display = 'none';
+        }
         const globalIdx = enabledCams.findIndex(c => c.id === focusedCam.id);
         wallGrid.appendChild(createStreamTile(focusedCam, globalIdx + 1, false, showOsd, scaleFit, true));
         return;
       }
 
       fsBar.style.display = 'none';
+      ptzBar.style.display = 'none';
       const grid = getActiveGridInfo();
       wallGrid.className = 'wall-grid ' + grid.cls;
       const start = webPage * grid.slots;
@@ -959,7 +1023,11 @@ object LanWebUiHtml {
         titleSpan.textContent = cam.name;
         const protoSpan = document.createElement('span');
         protoSpan.className = 'cam-proto';
-        protoSpan.textContent = (cam.useTcp ? 'TCP' : 'UDP') + (cam.enabled ? '' : ' · 已隐藏');
+        protoSpan.textContent =
+          (cam.useTcp ? 'TCP' : 'UDP') +
+          (cam.isOnvif ? (cam.ptzSupported ? ' · ONVIF·云台' : ' · ONVIF') : '') +
+          (cam.subRtspUrl ? ' · 双码流' : '') +
+          (cam.enabled ? '' : ' · 已隐藏');
 
         nameRow.append(idxSpan, titleSpan, protoSpan);
         const urlDiv = document.createElement('div');
@@ -1321,6 +1389,7 @@ object LanWebUiHtml {
       document.getElementById('editId').value = String(cam.id);
       document.getElementById('editName').value = cam.name;
       document.getElementById('editUrl').value = cam.rtspUrl;
+      document.getElementById('editSubUrl').value = cam.subRtspUrl || '';
       document.getElementById('editTcp').value = String(cam.useTcp);
       document.getElementById('editEnabled').value = String(cam.enabled);
       document.getElementById('editModal').classList.add('open');
@@ -1334,12 +1403,13 @@ object LanWebUiHtml {
       const id = Number(document.getElementById('editId').value);
       const name = document.getElementById('editName').value.trim();
       const rtspUrl = document.getElementById('editUrl').value.trim();
+      const subRtspUrl = document.getElementById('editSubUrl').value.trim();
       const useTcp = document.getElementById('editTcp').value === 'true';
       const enabled = document.getElementById('editEnabled').value === 'true';
       try {
         await apiFetch('/api/cameras/update', {
           method: 'POST',
-          body: JSON.stringify({ id, name, rtspUrl, useTcp, enabled })
+          body: JSON.stringify({ id, name, rtspUrl, subRtspUrl, useTcp, enabled })
         });
         closeEditModal();
         showToast('已保存修改');
@@ -1393,6 +1463,132 @@ object LanWebUiHtml {
       try {
         await apiFetch('/api/update/check', { method: 'POST', body: '{}' });
         showToast('已通知电视端检查更新，请查看电视屏幕');
+      } catch (e) { showToast(e.message); }
+    }
+
+    function toggleSubStreamSetting() {
+      const cur = state.settings && state.settings.preferSubStreamInGrid !== false;
+      updateSettings({ preferSubStreamInGrid: !cur });
+    }
+
+    async function scanOnvifDevices() {
+      const btn = document.getElementById('onvifScanBtn');
+      const list = document.getElementById('onvifDiscoveredList');
+      btn.disabled = true;
+      btn.textContent = '扫描中...';
+      list.innerHTML = '<span style="font-size:12px; color:var(--primary);">正在扫描局域网 ONVIF 设备（约 2.6 秒）...</span>';
+      try {
+        const res = await apiFetch('/api/onvif/discover', { method: 'POST', body: '{}' });
+        const devs = res.devices || [];
+        list.replaceChildren();
+        if (devs.length === 0) {
+          const msg = document.createElement('span');
+          msg.style.fontSize = '12px';
+          msg.style.color = 'var(--muted)';
+          msg.textContent = '未扫描到 ONVIF 设备，可确认设备已开启 ONVIF 或在下方手动输入服务地址';
+          list.appendChild(msg);
+          return;
+        }
+        devs.forEach(d => {
+          const chip = document.createElement('button');
+          chip.type = 'button';
+          chip.className = 'chip';
+          chip.textContent = (d.name || d.ipAddress) + ' (' + d.ipAddress + ')';
+          chip.onclick = () => {
+            document.getElementById('onvifXAddr').value = d.primaryXAddr;
+            document.getElementById('onvifName').value = d.name || '';
+            document.getElementById('onvifPass').focus();
+          };
+          list.appendChild(chip);
+        });
+        document.getElementById('onvifXAddr').value = devs[0].primaryXAddr;
+        if (!document.getElementById('onvifName').value.trim()) {
+          document.getElementById('onvifName').value = devs[0].name || '';
+        }
+        showToast('发现 ' + devs.length + ' 台 ONVIF 设备');
+      } catch (e) {
+        showToast('扫描失败: ' + e.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '扫描局域网摄像头';
+      }
+    }
+
+    async function probeAndSaveOnvif() {
+      const xAddr = document.getElementById('onvifXAddr').value.trim();
+      const name = document.getElementById('onvifName').value.trim();
+      const username = document.getElementById('onvifUser').value.trim();
+      const password = document.getElementById('onvifPass').value;
+      if (!xAddr) { showToast('请先扫描选择或输入 ONVIF 服务地址'); return; }
+      const btn = document.getElementById('onvifProbeBtn');
+      btn.disabled = true;
+      btn.textContent = '正在探测码流并接入...';
+      try {
+        const res = await apiFetch('/api/onvif/probe', {
+          method: 'POST',
+          body: JSON.stringify({ xAddr, name, username, password, useTcp: true, save: true })
+        });
+        showToast('已接入「' + res.name + '」' + (res.subRtspUrl ? '（双码流）' : '') + (res.ptzSupported ? ' · 云台就绪' : ''));
+        await loadState();
+      } catch (e) {
+        showToast('探测失败: ' + e.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '自动探测主/子码流并接入电视';
+      }
+    }
+
+    let webPtzStopTimer = null;
+    async function webPtzMove(panX, tiltY, zoomX) {
+      if (!webFocusedId) return;
+      clearTimeout(webPtzStopTimer);
+      try {
+        await apiFetch('/api/onvif/ptz/move', {
+          method: 'POST',
+          body: JSON.stringify({ cameraId: webFocusedId, panX, tiltY, zoomX })
+        });
+        webPtzStopTimer = setTimeout(() => { webPtzStop(true); }, 650);
+      } catch (e) { showToast(e.message); }
+    }
+
+    async function webPtzStop(silent = false) {
+      if (!webFocusedId) return;
+      clearTimeout(webPtzStopTimer);
+      try {
+        await apiFetch('/api/onvif/ptz/stop', {
+          method: 'POST',
+          body: JSON.stringify({ cameraId: webFocusedId })
+        });
+        if (!silent) showToast('云台已停止');
+      } catch (e) { if (!silent) showToast(e.message); }
+    }
+
+    async function loadWebPtzPresets(camId) {
+      const box = document.getElementById('webPtzPresets');
+      box.replaceChildren();
+      try {
+        const res = await apiFetch('/api/onvif/ptz/presets?cameraId=' + camId);
+        const list = res.presets || [];
+        if (list.length === 0) return;
+        const lbl = document.createElement('span');
+        lbl.style.fontSize = '12px';
+        lbl.style.color = 'var(--muted)';
+        lbl.textContent = '预置位:';
+        box.appendChild(lbl);
+        list.slice(0, 8).forEach(p => {
+          const btn = mkBtn(p.name, 'btn-ghost', () => gotoWebPtzPreset(camId, p.token, p.name));
+          box.appendChild(btn);
+        });
+      } catch (_) {}
+    }
+
+    async function gotoWebPtzPreset(camId, presetToken, presetName) {
+      try {
+        await apiFetch('/api/onvif/ptz/goto', {
+          method: 'POST',
+          body: JSON.stringify({ cameraId: camId, presetToken })
+        });
+        showToast('已定位到预置位「' + presetName + '」');
       } catch (e) { showToast(e.message); }
     }
 

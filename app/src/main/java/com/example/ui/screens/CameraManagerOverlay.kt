@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.VerticalAlignTop
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -69,13 +70,14 @@ import kotlinx.coroutines.delay
 @Composable
 fun CameraManagerOverlay(
   cameras: List<CameraEntity>,
-  onAddCamera: (String, String, Boolean, Boolean, (Result<Long>) -> Unit) -> Unit,
-  onUpdateCamera: (Long, String, String, Boolean, Boolean, (Result<Unit>) -> Unit) -> Unit,
+  onAddCamera: (String, String, Boolean, Boolean, String, (Result<Long>) -> Unit) -> Unit,
+  onUpdateCamera: (Long, String, String, Boolean, Boolean, String?, (Result<Unit>) -> Unit) -> Unit,
   onToggleEnabled: (CameraEntity) -> Unit,
   onMoveCamera: (Long, Int) -> Unit,
   onMoveToTop: (Long) -> Unit,
   onDeleteCamera: (Long) -> Unit,
   onOpenQrPairing: () -> Unit,
+  onOpenOnvifDiscovery: () -> Unit,
   onClose: () -> Unit,
 ) {
   BackHandler { onClose() }
@@ -145,6 +147,15 @@ fun CameraManagerOverlay(
               Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
               Spacer(Modifier.width(4.dp))
               Text("添加摄像头")
+            }
+
+            TvActionButton(
+              onClick = onOpenOnvifDiscovery,
+              modifier = Modifier.testTag("manager_open_onvif_button"),
+            ) {
+              Icon(Icons.Filled.Radar, contentDescription = null, modifier = Modifier.size(18.dp))
+              Spacer(Modifier.width(4.dp))
+              Text("扫描ONVIF")
             }
 
             TvActionButton(
@@ -224,15 +235,15 @@ fun CameraManagerOverlay(
       AddEditCameraDialog(
         initialCamera = editingCamera,
         onDismiss = { showAddEditDialog = false },
-        onSave = { name, url, enabled, useTcp, onError ->
+        onSave = { name, url, subUrl, enabled, useTcp, onError ->
           val existing = editingCamera
           if (existing == null) {
-            onAddCamera(name, url, enabled, useTcp) { res ->
+            onAddCamera(name, url, enabled, useTcp, subUrl) { res ->
               if (res.isSuccess) showAddEditDialog = false
               else onError(res.exceptionOrNull()?.message ?: "添加失败")
             }
           } else {
-            onUpdateCamera(existing.id, name, url, enabled, useTcp) { res ->
+            onUpdateCamera(existing.id, name, url, enabled, useTcp, subUrl) { res ->
               if (res.isSuccess) showAddEditDialog = false
               else onError(res.exceptionOrNull()?.message ?: "保存失败")
             }
@@ -310,6 +321,20 @@ private fun CameraManagerRow(
               style = MaterialTheme.typography.labelMedium,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (camera.isOnvif) {
+              Text(
+                text = if (camera.ptzSupported) "ONVIF·云台" else "ONVIF",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+              )
+            }
+            if (camera.subRtspUrl.isNotBlank()) {
+              Text(
+                text = "双码流",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+              )
+            }
             Text(
               text = if (camera.enabled) "已启用" else "已隐藏",
               style = MaterialTheme.typography.labelMedium,
@@ -419,12 +444,13 @@ private fun CameraManagerRow(
 fun AddEditCameraDialog(
   initialCamera: CameraEntity?,
   onDismiss: () -> Unit,
-  onSave: (name: String, url: String, enabled: Boolean, useTcp: Boolean, onError: (String) -> Unit) -> Unit,
+  onSave: (name: String, url: String, subUrl: String, enabled: Boolean, useTcp: Boolean, onError: (String) -> Unit) -> Unit,
 ) {
   BackHandler { onDismiss() }
 
   var name by remember(initialCamera) { mutableStateOf(initialCamera?.name ?: "") }
   var rtspUrl by remember(initialCamera) { mutableStateOf(initialCamera?.rtspUrl ?: "") }
+  var subRtspUrl by remember(initialCamera) { mutableStateOf(initialCamera?.subRtspUrl ?: "") }
   var useTcp by remember(initialCamera) { mutableStateOf(initialCamera?.useTcp ?: true) }
   var enabled by remember(initialCamera) { mutableStateOf(initialCamera?.enabled ?: true) }
   var errorText by remember { mutableStateOf<String?>(null) }
@@ -507,10 +533,21 @@ fun AddEditCameraDialog(
             rtspUrl = it
             errorText = null
           },
-          label = "RTSP 流地址（rtsp://...）",
+          label = "RTSP 主码流地址（rtsp://...）",
           focusRequester = rtspFocusRequester,
-          imeAction = ImeAction.Done,
+          imeAction = ImeAction.Next,
           modifier = Modifier.fillMaxWidth().testTag("camera_rtsp_input"),
+        )
+
+        TvOutlinedTextField(
+          value = subRtspUrl,
+          onValueChange = {
+            subRtspUrl = it
+            errorText = null
+          },
+          label = "RTSP 子码流地址（可选，多宫格自动优先使用）",
+          imeAction = ImeAction.Done,
+          modifier = Modifier.fillMaxWidth().testTag("camera_sub_rtsp_input"),
         )
 
         TvSettingSwitchRow(
@@ -547,7 +584,7 @@ fun AddEditCameraDialog(
           Spacer(Modifier.width(10.dp))
           TvActionButton(
             onClick = {
-              onSave(name, rtspUrl, enabled, useTcp) { err -> errorText = err }
+              onSave(name, rtspUrl, subRtspUrl, enabled, useTcp) { err -> errorText = err }
             },
             selected = true,
             modifier = Modifier.testTag("save_camera_dialog_button"),

@@ -40,13 +40,20 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.ControlCamera
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.ZoomIn
+import androidx.compose.material.icons.filled.ZoomOut
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -83,10 +90,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.data.local.CameraEntity
 import com.example.model.GridLayoutMode
+import com.example.onvif.OnvifPreset
 import com.example.ui.MonitorOverlay
 import com.example.ui.MonitorUiState
 import com.example.ui.MonitorViewModel
+import com.example.ui.OnvifUiState
 import com.example.ui.components.TvActionButton
 import com.example.ui.player.CameraGridBoard
 import com.example.ui.player.HeadlessStreamHost
@@ -101,14 +111,17 @@ import kotlinx.coroutines.delay
 fun MonitorHomeScreen(viewModel: MonitorViewModel) {
   val state by viewModel.uiState.collectAsStateWithLifecycle()
   val updateState by viewModel.updateState.collectAsStateWithLifecycle()
+  val onvifState by viewModel.onvifState.collectAsStateWithLifecycle()
   val context = LocalContext.current
   val snackbarHostState = remember { SnackbarHostState() }
   var showQuickAddDialog by remember { mutableStateOf(false) }
+  var showPtzPanel by remember { mutableStateOf(false) }
 
   val hudPrimaryFocusRequester = remember { FocusRequester() }
   val showHudPillRequester = remember { FocusRequester() }
   val fullscreenTileRequester = remember { FocusRequester() }
   val backToGridRequester = remember { FocusRequester() }
+  val ptzUpButtonRequester = remember { FocusRequester() }
 
   var prevHudVisible by remember { mutableStateOf(state.isHudVisible) }
   var prevFocusedCameraId by remember { mutableStateOf<Long?>(null) }
@@ -119,6 +132,12 @@ fun MonitorHomeScreen(viewModel: MonitorViewModel) {
   // Focus fullscreen controls when entering fullscreen; restore grid focus when exiting
   LaunchedEffect(state.focusedCameraId, state.activeOverlay) {
     val curFocused = state.focusedCameraId
+    if (curFocused == null) {
+      showPtzPanel = false
+    } else if (prevFocusedCameraId != curFocused) {
+      val cam = state.enabledCameras.firstOrNull { it.id == curFocused }
+      if (cam?.ptzSupported != true) showPtzPanel = false
+    }
     if (prevFocusedCameraId == null && curFocused != null && state.activeOverlay == MonitorOverlay.NONE) {
       delay(40)
       runCatching { backToGridRequester.requestFocus() }
@@ -186,13 +205,16 @@ fun MonitorHomeScreen(viewModel: MonitorViewModel) {
     viewModel.clearMessage()
   }
 
-  // Exit fullscreen camera focus on Back press, or reveal HUD if hidden on TV remote
+  // Exit PTZ panel, fullscreen camera focus on Back press, or reveal HUD if hidden on TV remote
   BackHandler(
     enabled =
       state.activeOverlay == MonitorOverlay.NONE &&
-        (state.focusedCameraId != null || (!state.isHudVisible && state.enabledCameras.isNotEmpty()))
+        (showPtzPanel || state.focusedCameraId != null || (!state.isHudVisible && state.enabledCameras.isNotEmpty()))
   ) {
-    if (state.focusedCameraId != null) {
+    if (showPtzPanel) {
+      showPtzPanel = false
+      runCatching { backToGridRequester.requestFocus() }
+    } else if (state.focusedCameraId != null) {
       viewModel.setFocusedCamera(null)
     } else if (!state.isHudVisible) {
       viewModel.setHudVisible(true)
@@ -227,6 +249,7 @@ fun MonitorHomeScreen(viewModel: MonitorViewModel) {
       HeadlessStreamHost(
         enabledCameras = state.enabledCameras,
         visibleForegroundCameraIds = visibleForegroundIds,
+        preferSubStream = state.settings.preferSubStreamInGrid,
         autoReconnect = state.settings.autoReconnect,
         reconnectDelaySec = state.settings.reconnectDelaySec,
         modifier = Modifier.align(Alignment.TopStart),
@@ -266,6 +289,7 @@ fun MonitorHomeScreen(viewModel: MonitorViewModel) {
         EmptyMonitorOnboarding(
           state = state,
           onOpenQrPairing = { viewModel.openOverlay(MonitorOverlay.QR_PAIRING) },
+          onOpenOnvifDiscovery = { viewModel.openOverlay(MonitorOverlay.ONVIF_DISCOVERY) },
           onOpenQuickAdd = { showQuickAddDialog = true },
           onOpenManager = { viewModel.openOverlay(MonitorOverlay.CAMERA_MANAGER) },
           onSelectGrid = viewModel::setGridMode,
@@ -273,6 +297,7 @@ fun MonitorHomeScreen(viewModel: MonitorViewModel) {
           modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),
         )
       } else if (state.focusedCameraId != null) {
+        val fullscreenCam = state.enabledCameras.firstOrNull { it.id == state.focusedCameraId }
         // Fullscreen single-camera view with explicit bidirectional D-pad link to floating controls
         Box(modifier = Modifier.fillMaxSize()) {
           CameraGridBoard(
@@ -291,7 +316,34 @@ fun MonitorHomeScreen(viewModel: MonitorViewModel) {
           )
 
           if (state.activeOverlay == MonitorOverlay.NONE) {
+            if (showPtzPanel && fullscreenCam != null && fullscreenCam.ptzSupported) {
+              LaunchedEffect(fullscreenCam.id, showPtzPanel) {
+                viewModel.loadPtzPresets(fullscreenCam)
+                delay(40)
+                runCatching { ptzUpButtonRequester.requestFocus() }
+              }
+              FullscreenPtzPanel(
+                camera = fullscreenCam,
+                onvifState = onvifState,
+                upButtonRequester = ptzUpButtonRequester,
+                onMove = { px, ty, zx -> viewModel.ptzStepMove(fullscreenCam, px, ty, zx) },
+                onStop = { viewModel.ptzStopNow(fullscreenCam) },
+                onGotoPreset = { preset -> viewModel.gotoPtzPreset(fullscreenCam, preset) },
+                onClose = {
+                  showPtzPanel = false
+                  runCatching { backToGridRequester.requestFocus() }
+                },
+                modifier =
+                  Modifier.align(Alignment.CenterEnd)
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(16.dp),
+              )
+            }
+
             FullscreenCameraControls(
+              ptzSupported = fullscreenCam?.ptzSupported == true,
+              isPtzOpen = showPtzPanel,
+              onTogglePtz = { showPtzPanel = !showPtzPanel },
               onBackToGrid = { viewModel.setFocusedCamera(null) },
               onPrevCamera = { viewModel.stepFocusedCamera(-1) },
               onNextCamera = { viewModel.stepFocusedCamera(1) },
@@ -414,6 +466,20 @@ fun MonitorHomeScreen(viewModel: MonitorViewModel) {
               onMoveToTop = viewModel::moveCameraToTop,
               onDeleteCamera = viewModel::deleteCamera,
               onOpenQrPairing = { viewModel.openOverlay(MonitorOverlay.QR_PAIRING) },
+              onOpenOnvifDiscovery = { viewModel.openOverlay(MonitorOverlay.ONVIF_DISCOVERY) },
+              onClose = viewModel::closeOverlay,
+            )
+          }
+        }
+        MonitorOverlay.ONVIF_DISCOVERY -> {
+          androidx.compose.ui.window.Dialog(
+            onDismissRequest = viewModel::closeOverlay,
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+          ) {
+            OnvifDiscoveryOverlay(
+              onvifState = onvifState,
+              onRescan = viewModel::discoverOnvifDevices,
+              onProbeAndSave = viewModel::probeAndSaveOnvifDevice,
               onClose = viewModel::closeOverlay,
             )
           }
@@ -428,6 +494,7 @@ fun MonitorHomeScreen(viewModel: MonitorViewModel) {
               onSelectGrid = viewModel::setGridMode,
               onSelectAudio = viewModel::setAudioMode,
               onSelectScale = viewModel::setScaleMode,
+              onTogglePreferSubStream = viewModel::setPreferSubStreamInGrid,
               onToggleAutoReconnect = viewModel::setAutoReconnect,
               onSelectReconnectDelay = viewModel::setReconnectDelaySec,
               onSelectCarouselInterval = viewModel::setCarouselIntervalSec,
@@ -453,8 +520,8 @@ fun MonitorHomeScreen(viewModel: MonitorViewModel) {
           AddEditCameraDialog(
             initialCamera = null,
             onDismiss = { showQuickAddDialog = false },
-            onSave = { name, url, enabled, useTcp, onError ->
-              viewModel.addCamera(name, url, enabled, useTcp) { res ->
+            onSave = { name, url, subUrl, enabled, useTcp, onError ->
+              viewModel.addCamera(name, url, enabled, useTcp, subUrl) { res ->
                 if (res.isSuccess) showQuickAddDialog = false
                 else onError(res.exceptionOrNull()?.message ?: "添加失败")
               }
@@ -639,8 +706,110 @@ private fun MonitorTopHudBar(
   }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FullscreenPtzPanel(
+  camera: CameraEntity,
+  onvifState: OnvifUiState,
+  upButtonRequester: FocusRequester,
+  onMove: (panX: Float, tiltY: Float, zoomX: Float) -> Unit,
+  onStop: () -> Unit,
+  onGotoPreset: (OnvifPreset) -> Unit,
+  onClose: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  Surface(
+    shape = RoundedCornerShape(16.dp),
+    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+    modifier = modifier.widthIn(max = 260.dp),
+  ) {
+    Column(
+      modifier = Modifier.padding(14.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Text(
+        text = "云台与变倍 · ${camera.name}",
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.Bold,
+      )
+
+      // 4-way directional pad + Stop
+      Row(horizontalArrangement = Arrangement.Center) {
+        TvActionButton(
+          onClick = { onMove(0f, 0.5f, 0f) },
+          modifier = Modifier.focusRequester(upButtonRequester),
+        ) {
+          Icon(Icons.Filled.ArrowUpward, contentDescription = "向上转动")
+        }
+      }
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TvActionButton(onClick = { onMove(-0.5f, 0f, 0f) }) {
+          Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "向左转动")
+        }
+        TvActionButton(onClick = onStop) {
+          Icon(Icons.Filled.Stop, contentDescription = "停止转动")
+        }
+        TvActionButton(onClick = { onMove(0.5f, 0f, 0f) }) {
+          Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "向右转动")
+        }
+      }
+      Row(horizontalArrangement = Arrangement.Center) {
+        TvActionButton(onClick = { onMove(0f, -0.5f, 0f) }) {
+          Icon(Icons.Filled.ArrowDownward, contentDescription = "向下转动")
+        }
+      }
+
+      // Zoom
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TvActionButton(onClick = { onMove(0f, 0f, 0.5f) }) {
+          Icon(Icons.Filled.ZoomIn, contentDescription = null, modifier = Modifier.size(16.dp))
+          Spacer(Modifier.width(4.dp))
+          Text("放大")
+        }
+        TvActionButton(onClick = { onMove(0f, 0f, -0.5f) }) {
+          Icon(Icons.Filled.ZoomOut, contentDescription = null, modifier = Modifier.size(16.dp))
+          Spacer(Modifier.width(4.dp))
+          Text("缩小")
+        }
+      }
+
+      if (onvifState.presets.isNotEmpty()) {
+        Text(
+          text = "预置位",
+          style = MaterialTheme.typography.labelMedium,
+          color = MaterialTheme.colorScheme.primary,
+        )
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          onvifState.presets.take(6).forEach { preset ->
+            TvActionButton(
+              onClick = { onGotoPreset(preset) },
+              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+            ) {
+              Text(preset.name, style = MaterialTheme.typography.labelMedium)
+            }
+          }
+        }
+      }
+
+      TvActionButton(
+        onClick = onClose,
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+      ) {
+        Text("收起云台", style = MaterialTheme.typography.labelMedium)
+      }
+    }
+  }
+}
+
 @Composable
 private fun FullscreenCameraControls(
+  ptzSupported: Boolean,
+  isPtzOpen: Boolean,
+  onTogglePtz: () -> Unit,
   onBackToGrid: () -> Unit,
   onPrevCamera: () -> Unit,
   onNextCamera: () -> Unit,
@@ -684,6 +853,17 @@ private fun FullscreenCameraControls(
         Text("下一路")
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "下一个摄像头")
       }
+      if (ptzSupported) {
+        TvActionButton(
+          onClick = onTogglePtz,
+          selected = isPtzOpen,
+          modifier = Modifier.focusProperties { up = upToVideoRequester }.testTag("fullscreen_ptz_button"),
+        ) {
+          Icon(Icons.Filled.ControlCamera, contentDescription = null, modifier = Modifier.size(18.dp))
+          Spacer(Modifier.width(4.dp))
+          Text(if (isPtzOpen) "收起云台" else "云台控制")
+        }
+      }
     }
   }
 }
@@ -693,6 +873,7 @@ private fun FullscreenCameraControls(
 private fun EmptyMonitorOnboarding(
   state: MonitorUiState,
   onOpenQrPairing: () -> Unit,
+  onOpenOnvifDiscovery: () -> Unit,
   onOpenQuickAdd: () -> Unit,
   onOpenManager: () -> Unit,
   onSelectGrid: (GridLayoutMode) -> Unit,
@@ -722,6 +903,7 @@ private fun EmptyMonitorOnboarding(
             OnboardingInfoColumn(
               state = state,
               onOpenQuickAdd = onOpenQuickAdd,
+              onOpenOnvifDiscovery = onOpenOnvifDiscovery,
               onOpenManager = onOpenManager,
               onOpenQrPairing = onOpenQrPairing,
               onSelectGrid = onSelectGrid,
@@ -742,6 +924,7 @@ private fun EmptyMonitorOnboarding(
             OnboardingInfoColumn(
               state = state,
               onOpenQuickAdd = onOpenQuickAdd,
+              onOpenOnvifDiscovery = onOpenOnvifDiscovery,
               onOpenManager = onOpenManager,
               onOpenQrPairing = onOpenQrPairing,
               onSelectGrid = onSelectGrid,
@@ -764,6 +947,7 @@ private fun EmptyMonitorOnboarding(
 private fun OnboardingInfoColumn(
   state: MonitorUiState,
   onOpenQuickAdd: () -> Unit,
+  onOpenOnvifDiscovery: () -> Unit,
   onOpenManager: () -> Unit,
   onOpenQrPairing: () -> Unit,
   onSelectGrid: (GridLayoutMode) -> Unit,
@@ -837,6 +1021,15 @@ private fun OnboardingInfoColumn(
         Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(6.dp))
         Text("本机添加摄像头")
+      }
+
+      TvActionButton(
+        onClick = onOpenOnvifDiscovery,
+        modifier = Modifier.testTag("onboarding_onvif_scan_button"),
+      ) {
+        Icon(Icons.Filled.Radar, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text("扫描 ONVIF")
       }
 
       TvActionButton(

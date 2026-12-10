@@ -92,33 +92,34 @@ fun RtspStreamTile(
   onClick: () -> Unit,
   onFocusChanged: (Boolean) -> Unit,
   modifier: Modifier = Modifier,
+  streamUrl: String = camera.rtspUrl,
 ) {
   val context = LocalContext.current
   val lifecycleOwner = LocalLifecycleOwner.current
 
-  var status by remember(camera.id, camera.rtspUrl, camera.useTcp) {
+  var status by remember(camera.id, streamUrl, camera.useTcp) {
     mutableStateOf(StreamStatus.CONNECTING)
   }
-  var errorText by remember(camera.id, camera.rtspUrl, camera.useTcp) {
+  var errorText by remember(camera.id, streamUrl, camera.useTcp) {
     mutableStateOf<String?>(null)
   }
-  var resolutionLabel by remember(camera.id, camera.rtspUrl, camera.useTcp) {
+  var resolutionLabel by remember(camera.id, streamUrl, camera.useTcp) {
     mutableStateOf<String?>(null)
   }
-  var videoWidth by remember(camera.id, camera.rtspUrl, camera.useTcp) {
+  var videoWidth by remember(camera.id, streamUrl, camera.useTcp) {
     mutableIntStateOf(0)
   }
-  var videoHeight by remember(camera.id, camera.rtspUrl, camera.useTcp) {
+  var videoHeight by remember(camera.id, streamUrl, camera.useTcp) {
     mutableIntStateOf(0)
   }
-  var retryNonce by remember(camera.id, camera.rtspUrl, camera.useTcp) {
+  var retryNonce by remember(camera.id, streamUrl, camera.useTcp) {
     mutableIntStateOf(0)
   }
   var isTileFocused by remember { mutableStateOf(false) }
-  val playerViewRef = remember(camera.id, camera.rtspUrl, camera.useTcp) { PlayerViewRef() }
+  val playerViewRef = remember(camera.id, streamUrl, camera.useTcp) { PlayerViewRef() }
 
   val player =
-    remember(camera.id, camera.rtspUrl, camera.useTcp) {
+    remember(camera.id, streamUrl, camera.useTcp) {
       val loadControl =
         DefaultLoadControl.Builder()
           .setBufferDurationsMs(
@@ -142,17 +143,18 @@ fun RtspStreamTile(
     player.volume = if (isAudioEnabled) 1f else 0f
   }
 
-  LaunchedEffect(player, camera.rtspUrl, camera.useTcp, retryNonce) {
+  LaunchedEffect(player, streamUrl, camera.useTcp, retryNonce) {
     status = StreamStatus.CONNECTING
     errorText = null
-    val uri = runCatching { Uri.parse(camera.rtspUrl.trim()) }.getOrNull()
-    if (uri == null || camera.rtspUrl.isBlank()) {
+    val cleanUrl = streamUrl.trim()
+    val uri = runCatching { Uri.parse(cleanUrl) }.getOrNull()
+    if (uri == null || cleanUrl.isBlank()) {
       status = StreamStatus.ERROR
       errorText = "流地址格式无效"
       return@LaunchedEffect
     }
     val mediaItem = MediaItem.fromUri(uri)
-    val lower = camera.rtspUrl.trim().lowercase()
+    val lower = cleanUrl.lowercase()
     if (lower.startsWith("rtsp://") || lower.startsWith("rtsps://")) {
       val source =
         RtspMediaSource.Factory()
@@ -420,6 +422,11 @@ fun RtspStreamTile(
               Text(
                 text = buildString {
                   append(if (camera.useTcp) "TCP" else "UDP")
+                  if (camera.subRtspUrl.isNotBlank() && streamUrl == camera.subRtspUrl) {
+                    append(" · 子码流")
+                  } else if (camera.subRtspUrl.isNotBlank() && isFullscreen) {
+                    append(" · 主码流")
+                  }
                   if (resolutionLabel != null) {
                     append(" · ")
                     append(resolutionLabel)

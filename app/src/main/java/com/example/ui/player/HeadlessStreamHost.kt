@@ -57,6 +57,7 @@ private class HeadlessPlayerViewRef {
 fun HeadlessStreamHost(
   enabledCameras: List<CameraEntity>,
   visibleForegroundCameraIds: Set<Long>,
+  preferSubStream: Boolean,
   autoReconnect: Boolean,
   reconnectDelaySec: Int,
   modifier: Modifier = Modifier,
@@ -86,6 +87,7 @@ fun HeadlessStreamHost(
       androidx.compose.runtime.key(cam.id) {
         HeadlessRtspPlayer(
           camera = cam,
+          streamUrl = cam.effectiveStreamUrl(preferSubStream = preferSubStream),
           autoReconnect = autoReconnect,
           reconnectDelaySec = reconnectDelaySec,
         )
@@ -98,34 +100,35 @@ fun HeadlessStreamHost(
 @Composable
 private fun HeadlessRtspPlayer(
   camera: CameraEntity,
+  streamUrl: String,
   autoReconnect: Boolean,
   reconnectDelaySec: Int,
 ) {
   val context = LocalContext.current
   val lifecycleOwner = LocalLifecycleOwner.current
 
-  var status by remember(camera.id, camera.rtspUrl, camera.useTcp) {
+  var status by remember(camera.id, streamUrl, camera.useTcp) {
     mutableStateOf(StreamStatus.CONNECTING)
   }
-  var errorText by remember(camera.id, camera.rtspUrl, camera.useTcp) {
+  var errorText by remember(camera.id, streamUrl, camera.useTcp) {
     mutableStateOf<String?>(null)
   }
-  var resolutionLabel by remember(camera.id, camera.rtspUrl, camera.useTcp) {
+  var resolutionLabel by remember(camera.id, streamUrl, camera.useTcp) {
     mutableStateOf<String?>(null)
   }
-  var videoWidth by remember(camera.id, camera.rtspUrl, camera.useTcp) {
+  var videoWidth by remember(camera.id, streamUrl, camera.useTcp) {
     mutableIntStateOf(0)
   }
-  var videoHeight by remember(camera.id, camera.rtspUrl, camera.useTcp) {
+  var videoHeight by remember(camera.id, streamUrl, camera.useTcp) {
     mutableIntStateOf(0)
   }
-  var retryNonce by remember(camera.id, camera.rtspUrl, camera.useTcp) {
+  var retryNonce by remember(camera.id, streamUrl, camera.useTcp) {
     mutableIntStateOf(0)
   }
-  val viewRef = remember(camera.id, camera.rtspUrl, camera.useTcp) { HeadlessPlayerViewRef() }
+  val viewRef = remember(camera.id, streamUrl, camera.useTcp) { HeadlessPlayerViewRef() }
 
   val player =
-    remember(camera.id, camera.rtspUrl, camera.useTcp) {
+    remember(camera.id, streamUrl, camera.useTcp) {
       val loadControl =
         DefaultLoadControl.Builder()
           .setBufferDurationsMs(500, 2200, 250, 500)
@@ -140,17 +143,18 @@ private fun HeadlessRtspPlayer(
         }
     }
 
-  LaunchedEffect(player, camera.rtspUrl, camera.useTcp, retryNonce) {
+  LaunchedEffect(player, streamUrl, camera.useTcp, retryNonce) {
     status = StreamStatus.CONNECTING
     errorText = null
-    val uri = runCatching { Uri.parse(camera.rtspUrl.trim()) }.getOrNull()
-    if (uri == null || camera.rtspUrl.isBlank()) {
+    val cleanUrl = streamUrl.trim()
+    val uri = runCatching { Uri.parse(cleanUrl) }.getOrNull()
+    if (uri == null || cleanUrl.isBlank()) {
       status = StreamStatus.ERROR
       errorText = "流地址格式无效"
       return@LaunchedEffect
     }
     val mediaItem = MediaItem.fromUri(uri)
-    val lower = camera.rtspUrl.trim().lowercase()
+    val lower = cleanUrl.lowercase()
     if (lower.startsWith("rtsp://") || lower.startsWith("rtsps://")) {
       val source =
         RtspMediaSource.Factory()

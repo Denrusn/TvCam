@@ -14,6 +14,11 @@ import com.example.model.ScaleMode
 import com.example.network.LanServerDelegate
 import com.example.network.LanServerManager
 import com.example.network.LanServerUiState
+import com.example.onvif.OnvifDeviceService
+import com.example.onvif.OnvifDiscoveredDevice
+import com.example.onvif.OnvifDiscoveryClient
+import com.example.onvif.OnvifPreset
+import com.example.onvif.OnvifProbeResult
 import com.example.update.AppUpdateManager
 import com.example.update.ReleaseInfo
 import com.example.update.UpdateCheckResult
@@ -41,7 +46,18 @@ enum class MonitorOverlay {
   QR_PAIRING,
   CAMERA_MANAGER,
   SETTINGS,
+  ONVIF_DISCOVERY,
 }
+
+data class OnvifUiState(
+  val isDiscovering: Boolean = false,
+  val discoveredDevices: List<OnvifDiscoveredDevice> = emptyList(),
+  val isProbing: Boolean = false,
+  val probeError: String? = null,
+  val lastProbeResult: OnvifProbeResult? = null,
+  val presets: List<OnvifPreset> = emptyList(),
+  val isLoadingPresets: Boolean = false,
+)
 
 data class MonitorUiState(
   val allCameras: List<CameraEntity> = emptyList(),
@@ -79,12 +95,18 @@ class MonitorViewModel(application: Application) : AndroidViewModel(application)
   private val _updateState = MutableStateFlow<UpdateUiState>(UpdateUiState.Idle)
   val updateState: StateFlow<UpdateUiState> = _updateState.asStateFlow()
 
+  private val _onvifState = MutableStateFlow(OnvifUiState())
+  val onvifState: StateFlow<OnvifUiState> = _onvifState.asStateFlow()
+
   private var ignoredUpdateTag: String? = null
   private var downloadJob: Job? = null
   private var downloadCancelled = AtomicBoolean(false)
+  private var ptzStopJob: Job? = null
 
   private val lanDelegate =
     object : LanServerDelegate {
+      override fun getAppContext(): android.content.Context = getApplication()
+
       override fun getCurrentSettings(): MonitorSettings = latestSettings.value
 
       override fun getCurrentPage(): Int = uiState.value.currentPage
@@ -101,6 +123,10 @@ class MonitorViewModel(application: Application) : AndroidViewModel(application)
 
       override suspend fun updateScaleMode(mode: ScaleMode) {
         settingsRepository.setScaleMode(mode)
+      }
+
+      override suspend fun updatePreferSubStream(prefer: Boolean) {
+        settingsRepository.setPreferSubStreamInGrid(prefer)
       }
 
       override suspend fun updateAutoReconnect(enabled: Boolean) {
@@ -275,6 +301,11 @@ class MonitorViewModel(application: Application) : AndroidViewModel(application)
   fun openOverlay(overlay: MonitorOverlay) {
     if (overlay == MonitorOverlay.QR_PAIRING) {
       lanServerManager.refreshInterfaces()
+    } else if (overlay == MonitorOverlay.ONVIF_DISCOVERY) {
+      _onvifState.update { it.copy(probeError = null, lastProbeResult = null) }
+      if (_onvifState.value.discoveredDevices.isEmpty() && !_onvifState.value.isDiscovering) {
+        discoverOnvifDevices()
+      }
     }
     transientState.update { it.copy(activeOverlay = overlay) }
   }
@@ -482,15 +513,185 @@ class MonitorViewModel(application: Application) : AndroidViewModel(application)
     }
   }
 
+  fun setPreferSubStreamInGrid(preferSub: Boolean) {
+    viewModelScope.launch { settingsRepository.setPreferSubStreamInGrid(preferSub) }
+  }
+
+  fun discoverOnvifDevices() {
+    if (_onvifState.value.isDiscovering) return
+    viewModelScope.launch {
+      _onvifState.update { it.copy(isDiscovering = true, probeError = null) }
+      val devices = OnvifDiscoveryClient.discover(getApplication(), timeoutMs = 2_600L)
+      _onvifState.update { it.copy(isDiscovering = false, discoveredDevices = devices) }
+    }
+  }
+
+  fun probeAndSaveOnvifDevice(
+    xAddr: String,
+    customName: String,
+    username: String,
+    password: String,
+    useTcp: Boolean,
+    onSuccess: () -> Unit,
+  ) {
+    if (_onvifState.value.isProbing) return
+    viewModelScope.launch {
+      _onvifState.update { it.copy(isProbing = true, probeError = null) }
+      val probeRes = OnvifDeviceService.probeDevice(xAddr, username, password)
+      probeRes.fold(
+        onSuccess = { result ->
+          val primaryUrl = result.primaryProfile?.rtspUri.orEmpty()
+          val subUrl = result.subProfile?.rtspUri.orEmpty()
+          val token = result.primaryProfile?.profile?.token.orEmpty()
+          val defaultName =
+            listOf(result.deviceInfo.manufacturer, result.deviceInfo.model)
+              .filter { it.isNotBlank() }
+              .joinToString(" ")
+              .ifBlank { "ONVIF 摄像头" }
+          val finalName = customName.trim().ifBlank { defaultName }
+
+          val saveRes =
+            cameraRepository.upsertOnvifCamera(
+              name = finalName,
+              rtspUrl = primaryUrl,
+              subRtspUrl = subUrl,
+              onvifXAddr = result.xAddr,
+              mediaXAddr = result.mediaXAddr,
+              ptzXAddr = result.ptzXAddr.orEmpty(),
+              username = username,
+              password = password,
+              profileToken = token,
+              ptzSupported = result.ptzSupported,
+              useTcp = useTcp,
+              enabled = true,
+            )
+          saveRes.fold(
+            onSuccess = {
+              _onvifState.update { it.copy(isProbing = false, lastProbeResult = result) }
+              val subTag = if (subUrl.isNotBlank()) "（含子码流）" else ""
+              val ptzTag = if (result.ptzSupported) " · 支持云台" else ""
+              showMessage("已添加「$finalName」$subTag$ptzTag")
+              onSuccess()
+            },
+            onFailure = { err ->
+              _onvifState.update {
+                it.copy(isProbing = false, probeError = err.message ?: "保存摄像头失败")
+              }
+            },
+          )
+        },
+        onFailure = { err ->
+          _onvifState.update {
+            it.copy(isProbing = false, probeError = err.message ?: "连接 ONVIF 设备失败")
+          }
+        },
+      )
+    }
+  }
+
+  fun ptzStepMove(camera: CameraEntity, panX: Float, tiltY: Float, zoomX: Float = 0f) {
+    if (!camera.ptzSupported || camera.onvifPtzXAddr.isBlank() || camera.onvifProfileToken.isBlank()) {
+      showMessage("该摄像头未配置 ONVIF 云台控制")
+      return
+    }
+    ptzStopJob?.cancel()
+    viewModelScope.launch {
+      val res =
+        OnvifDeviceService.ptzContinuousMove(
+          ptzXAddr = camera.onvifPtzXAddr,
+          profileToken = camera.onvifProfileToken,
+          username = camera.onvifUsername,
+          password = camera.onvifPassword,
+          panX = panX,
+          tiltY = tiltY,
+          zoomX = zoomX,
+        )
+      if (res.isFailure) {
+        showMessage("云台控制失败: ${res.exceptionOrNull()?.message ?: "网络异常"}")
+        return@launch
+      }
+      ptzStopJob =
+        viewModelScope.launch {
+          delay(650L)
+          OnvifDeviceService.ptzStop(
+            ptzXAddr = camera.onvifPtzXAddr,
+            profileToken = camera.onvifProfileToken,
+            username = camera.onvifUsername,
+            password = camera.onvifPassword,
+          )
+        }
+    }
+  }
+
+  fun ptzStopNow(camera: CameraEntity) {
+    if (!camera.ptzSupported || camera.onvifPtzXAddr.isBlank() || camera.onvifProfileToken.isBlank()) {
+      return
+    }
+    ptzStopJob?.cancel()
+    viewModelScope.launch {
+      OnvifDeviceService.ptzStop(
+        ptzXAddr = camera.onvifPtzXAddr,
+        profileToken = camera.onvifProfileToken,
+        username = camera.onvifUsername,
+        password = camera.onvifPassword,
+      )
+    }
+  }
+
+  fun loadPtzPresets(camera: CameraEntity) {
+    if (!camera.ptzSupported || camera.onvifPtzXAddr.isBlank() || camera.onvifProfileToken.isBlank()) {
+      _onvifState.update { it.copy(presets = emptyList(), isLoadingPresets = false) }
+      return
+    }
+    viewModelScope.launch {
+      _onvifState.update { it.copy(isLoadingPresets = true) }
+      val res =
+        OnvifDeviceService.getPresets(
+          ptzXAddr = camera.onvifPtzXAddr,
+          profileToken = camera.onvifProfileToken,
+          username = camera.onvifUsername,
+          password = camera.onvifPassword,
+        )
+      _onvifState.update {
+        it.copy(
+          isLoadingPresets = false,
+          presets = res.getOrDefault(emptyList()),
+        )
+      }
+    }
+  }
+
+  fun gotoPtzPreset(camera: CameraEntity, preset: OnvifPreset) {
+    if (!camera.ptzSupported || camera.onvifPtzXAddr.isBlank() || camera.onvifProfileToken.isBlank()) {
+      return
+    }
+    viewModelScope.launch {
+      val res =
+        OnvifDeviceService.gotoPreset(
+          ptzXAddr = camera.onvifPtzXAddr,
+          profileToken = camera.onvifProfileToken,
+          username = camera.onvifUsername,
+          password = camera.onvifPassword,
+          presetToken = preset.token,
+        )
+      if (res.isSuccess) {
+        showMessage("已定位到预置位「${preset.name}」")
+      } else {
+        showMessage("调用预置位失败: ${res.exceptionOrNull()?.message ?: "请求失败"}")
+      }
+    }
+  }
+
   fun addCamera(
     name: String,
     rtspUrl: String,
     enabled: Boolean,
     useTcp: Boolean,
+    subRtspUrl: String = "",
     onResult: (Result<Long>) -> Unit,
   ) {
     viewModelScope.launch {
-      val res = cameraRepository.addCamera(name, rtspUrl, enabled, useTcp)
+      val res = cameraRepository.addCamera(name, rtspUrl, enabled, useTcp, subRtspUrl)
       if (res.isSuccess) showMessage("已添加摄像头「${name.trim()}」")
       onResult(res)
     }
@@ -502,10 +703,11 @@ class MonitorViewModel(application: Application) : AndroidViewModel(application)
     rtspUrl: String,
     enabled: Boolean,
     useTcp: Boolean,
+    subRtspUrl: String? = null,
     onResult: (Result<Unit>) -> Unit,
   ) {
     viewModelScope.launch {
-      val res = cameraRepository.updateCamera(id, name, rtspUrl, enabled, useTcp)
+      val res = cameraRepository.updateCamera(id, name, rtspUrl, enabled, useTcp, subRtspUrl)
       if (res.isSuccess) showMessage("已更新摄像头「${name.trim()}」")
       onResult(res)
     }

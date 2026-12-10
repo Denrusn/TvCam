@@ -319,4 +319,214 @@ class ExampleRobolectricTest {
       AppUpdateManager.buildCandidateMirrors("https://custom.mirror"),
     )
   }
+
+  @Test
+  fun `upsertOnvifCamera persists sub stream and resolves grid vs fullscreen stream url`() = runTest {
+    val id =
+      repository.upsertOnvifCamera(
+        name = "门口海康",
+        rtspUrl = "rtsp://admin:123@192.168.1.64:554/main",
+        subRtspUrl = "rtsp://admin:123@192.168.1.64:554/sub",
+        onvifXAddr = "http://192.168.1.64/onvif/device_service",
+        mediaXAddr = "http://192.168.1.64/onvif/media",
+        ptzXAddr = "http://192.168.1.64/onvif/ptz",
+        username = "admin",
+        password = "123",
+        profileToken = "Profile_1",
+        ptzSupported = true,
+      ).getOrThrow()
+
+    val saved = repository.getAllOnce().first { it.id == id }
+    assertTrue(saved.isOnvif)
+    assertTrue(saved.ptzSupported)
+    assertEquals("rtsp://admin:123@192.168.1.64:554/sub", saved.effectiveStreamUrl(preferSubStream = true))
+    assertEquals("rtsp://admin:123@192.168.1.64:554/main", saved.effectiveStreamUrl(preferSubStream = false))
+
+    // Upserting same onvifXAddr updates instead of duplicating
+    val secondId =
+      repository.upsertOnvifCamera(
+        name = "门口海康更新",
+        rtspUrl = "rtsp://admin:123@192.168.1.64:554/main2",
+        subRtspUrl = "",
+        onvifXAddr = "http://192.168.1.64/onvif/device_service",
+        mediaXAddr = "http://192.168.1.64/onvif/media",
+        ptzXAddr = "",
+        username = "admin",
+        password = "123",
+        profileToken = "Profile_1",
+        ptzSupported = false,
+      ).getOrThrow()
+    assertEquals(id, secondId)
+    val all = repository.getAllOnce()
+    assertEquals(1, all.size)
+    assertEquals("门口海康更新", all[0].name)
+    assertEquals("rtsp://admin:123@192.168.1.64:554/main2", all[0].effectiveStreamUrl(preferSubStream = true))
+  }
+
+  @Test
+  fun `room migration 1 to 2 preserves existing v1 cameras`() {
+    val dbName = "migration_test_v1_v2.db"
+    context.deleteDatabase(dbName)
+    val helper =
+      object : android.database.sqlite.SQLiteOpenHelper(context, dbName, null, 1) {
+        override fun onCreate(db: android.database.sqlite.SQLiteDatabase) {
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS cameras (
+              id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+              name TEXT NOT NULL,
+              rtspUrl TEXT NOT NULL,
+              sortOrder INTEGER NOT NULL,
+              enabled INTEGER NOT NULL,
+              useTcp INTEGER NOT NULL,
+              createdAt INTEGER NOT NULL
+            )
+            """.trimIndent()
+          )
+          db.execSQL(
+            "INSERT INTO cameras (name, rtspUrl, sortOrder, enabled, useTcp, createdAt) VALUES ('老摄像头', 'rtsp://192.168.1.10/ch1', 0, 1, 1, 1000)"
+          )
+        }
+        override fun onUpgrade(db: android.database.sqlite.SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+      }
+    helper.writableDatabase.close()
+
+    val migratedDb =
+      Room.databaseBuilder(context, MonitorDatabase::class.java, dbName)
+        .addMigrations(MonitorDatabase.MIGRATION_1_2)
+        .allowMainThreadQueries()
+        .build()
+    try {
+      val cams = kotlinx.coroutines.runBlocking { migratedDb.cameraDao().getAllCamerasOnce() }
+      assertEquals(1, cams.size)
+      assertEquals("老摄像头", cams[0].name)
+      assertEquals("", cams[0].subRtspUrl)
+      assertEquals(false, cams[0].ptzSupported)
+    } finally {
+      migratedDb.close()
+      context.deleteDatabase(dbName)
+    }
+  }
+
+  @Test
+  fun `lan config server handles onvif probe save and ptz api endpoints`() = runTest {
+    val activeSettings = MonitorSettings()
+    val delegate =
+      object : LanServerDelegate {
+        override fun getCurrentSettings(): MonitorSettings = activeSettings
+        override suspend fun updateGridMode(mode: GridLayoutMode) = Unit
+        override suspend fun updateAudioMode(mode: AudioMode) = Unit
+        override suspend fun updateScaleMode(mode: ScaleMode) = Unit
+        override suspend fun updateAutoReconnect(enabled: Boolean) = Unit
+        override suspend fun updateShowOsd(show: Boolean) = Unit
+        override fun onRemotePageDelta(delta: Int) = Unit
+        override fun onRemoteFocusCamera(cameraId: Long?) = Unit
+      }
+
+    // Mock ONVIF camera HTTP endpoint
+    val onvifActions = mutableListOf<String>()
+    val mockCamera =
+      object : NanoHTTPD("127.0.0.1", 0) {
+        override fun serve(session: IHTTPSession): Response {
+          val len = session.headers["content-length"]?.toIntOrNull() ?: 0
+          val buf = ByteArray(len)
+          var total = 0
+          while (total < len) {
+            val r = session.inputStream.read(buf, total, len - total)
+            if (r <= 0) break
+            total += r
+          }
+          val body = String(buf, 0, total, Charsets.UTF_8)
+          val port = listeningPort
+          val xml =
+            when {
+              body.contains("GetSystemDateAndTime") ->
+                """<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:tds="http://www.onvif.org/ver10/device/wsdl" xmlns:tt="http://www.onvif.org/ver10/schema"><s:Body><tds:GetSystemDateAndTimeResponse><tds:SystemDateAndTime><tt:UTCDateTime><tt:Time><tt:Hour>12</tt:Hour><tt:Minute>0</tt:Minute><tt:Second>0</tt:Second></tt:Time><tt:Date><tt:Year>2026</tt:Year><tt:Month>12</tt:Month><tt:Day>10</tt:Day></tt:Date></tt:UTCDateTime></tds:SystemDateAndTime></tds:GetSystemDateAndTimeResponse></s:Body></s:Envelope>"""
+              body.contains("GetCapabilities") ->
+                """<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:tds="http://www.onvif.org/ver10/device/wsdl" xmlns:tt="http://www.onvif.org/ver10/schema"><s:Body><tds:GetCapabilitiesResponse><tds:Capabilities><tt:Media><tt:XAddr>http://127.0.0.1:$port/onvif/media</tt:XAddr></tt:Media><tt:PTZ><tt:XAddr>http://127.0.0.1:$port/onvif/ptz</tt:XAddr></tt:PTZ></tds:Capabilities></tds:GetCapabilitiesResponse></s:Body></s:Envelope>"""
+              body.contains("GetDeviceInformation") ->
+                """<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:tds="http://www.onvif.org/ver10/device/wsdl"><s:Body><tds:GetDeviceInformationResponse><tds:Manufacturer>TP-Link</tds:Manufacturer><tds:Model>IPC44AW</tds:Model></tds:GetDeviceInformationResponse></s:Body></s:Envelope>"""
+              body.contains("GetProfiles") ->
+                """<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:trt="http://www.onvif.org/ver10/media/wsdl" xmlns:tt="http://www.onvif.org/ver10/schema"><s:Body><trt:GetProfilesResponse><trt:Profiles token="Main"><tt:Name>Main</tt:Name><tt:VideoEncoderConfiguration><tt:Resolution><tt:Width>2560</tt:Width><tt:Height>1440</tt:Height></tt:Resolution></tt:VideoEncoderConfiguration><tt:PTZConfiguration token="PTZ"/></trt:Profiles><trt:Profiles token="Sub"><tt:Name>Sub</tt:Name><tt:VideoEncoderConfiguration><tt:Resolution><tt:Width>640</tt:Width><tt:Height>360</tt:Height></tt:Resolution></tt:VideoEncoderConfiguration></trt:Profiles></trt:GetProfilesResponse></s:Body></s:Envelope>"""
+              body.contains("GetStreamUri") -> {
+                val ch = if (body.contains("Main")) "stream1" else "stream2"
+                """<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:trt="http://www.onvif.org/ver10/media/wsdl" xmlns:tt="http://www.onvif.org/ver10/schema"><s:Body><trt:GetStreamUriResponse><trt:MediaUri><tt:Uri>rtsp://192.168.1.100:554/$ch</tt:Uri></trt:MediaUri></trt:GetStreamUriResponse></s:Body></s:Envelope>"""
+              }
+              body.contains("ContinuousMove") -> {
+                onvifActions.add("ContinuousMove")
+                """<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:tptz="http://www.onvif.org/ver20/ptz/wsdl"><s:Body><tptz:ContinuousMoveResponse/></s:Body></s:Envelope>"""
+              }
+              body.contains("Stop") -> {
+                onvifActions.add("Stop")
+                """<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:tptz="http://www.onvif.org/ver20/ptz/wsdl"><s:Body><tptz:StopResponse/></s:Body></s:Envelope>"""
+              }
+              body.contains("GetPresets") ->
+                """<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:tptz="http://www.onvif.org/ver20/ptz/wsdl" xmlns:tt="http://www.onvif.org/ver10/schema"><s:Body><tptz:GetPresetsResponse><tptz:Preset token="P1"><tt:Name>客厅</tt:Name></tptz:Preset></tptz:GetPresetsResponse></s:Body></s:Envelope>"""
+              body.contains("GotoPreset") -> {
+                onvifActions.add("GotoPreset")
+                """<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:tptz="http://www.onvif.org/ver20/ptz/wsdl"><s:Body><tptz:GotoPresetResponse/></s:Body></s:Envelope>"""
+              }
+              else -> "<s:Envelope/>"
+            }
+          return newFixedLengthResponse(Response.Status.OK, "application/soap+xml; charset=utf-8", xml)
+        }
+      }
+
+    mockCamera.start(NanoHTTPD.SOCKET_READ_TIMEOUT, false)
+    val server = LanConfigServer(0, repository, delegate)
+    server.start(NanoHTTPD.SOCKET_READ_TIMEOUT, false)
+    try {
+      val port = server.listeningPort
+      val camXAddr = "http://127.0.0.1:${mockCamera.listeningPort}/onvif/device_service"
+
+      val probeConn = (URL("http://127.0.0.1:$port/api/onvif/probe").openConnection() as HttpURLConnection)
+      probeConn.requestMethod = "POST"
+      probeConn.doOutput = true
+      probeConn.setRequestProperty("Content-Type", "application/json")
+      val probeReq =
+        JSONObject()
+          .put("xAddr", camXAddr)
+          .put("name", "测试TP")
+          .put("username", "admin")
+          .put("password", "123456")
+          .put("save", true)
+          .toString()
+      probeConn.outputStream.use { it.write(probeReq.toByteArray()) }
+      assertEquals(200, probeConn.responseCode)
+      val probeJson = JSONObject(probeConn.inputStream.bufferedReader().readText())
+      probeConn.disconnect()
+      val savedId = probeJson.getLong("savedId")
+      assertTrue(savedId > 0)
+      assertTrue(probeJson.getBoolean("ptzSupported"))
+      assertTrue(probeJson.getString("subRtspUrl").contains("stream2"))
+
+      val moveConn = (URL("http://127.0.0.1:$port/api/onvif/ptz/move").openConnection() as HttpURLConnection)
+      moveConn.requestMethod = "POST"
+      moveConn.doOutput = true
+      moveConn.setRequestProperty("Content-Type", "application/json")
+      moveConn.outputStream.use { it.write("""{"cameraId":$savedId,"panX":0.5,"tiltY":0,"zoomX":0}""".toByteArray()) }
+      assertEquals(200, moveConn.responseCode)
+      moveConn.disconnect()
+
+      val presetsConn = (URL("http://127.0.0.1:$port/api/onvif/ptz/presets?cameraId=$savedId").openConnection() as HttpURLConnection)
+      assertEquals(200, presetsConn.responseCode)
+      val presetsJson = JSONObject(presetsConn.inputStream.bufferedReader().readText())
+      presetsConn.disconnect()
+      assertEquals("客厅", presetsJson.getJSONArray("presets").getJSONObject(0).getString("name"))
+
+      val gotoConn = (URL("http://127.0.0.1:$port/api/onvif/ptz/goto").openConnection() as HttpURLConnection)
+      gotoConn.requestMethod = "POST"
+      gotoConn.doOutput = true
+      gotoConn.setRequestProperty("Content-Type", "application/json")
+      gotoConn.outputStream.use { it.write("""{"cameraId":$savedId,"presetToken":"P1"}""".toByteArray()) }
+      assertEquals(200, gotoConn.responseCode)
+      gotoConn.disconnect()
+
+      assertTrue(onvifActions.contains("ContinuousMove"))
+      assertTrue(onvifActions.contains("GotoPreset"))
+    } finally {
+      server.stop()
+      mockCamera.stop()
+    }
+  }
 }

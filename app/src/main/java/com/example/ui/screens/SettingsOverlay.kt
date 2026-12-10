@@ -54,6 +54,7 @@ fun SettingsOverlay(
   onSelectGrid: (GridLayoutMode) -> Unit,
   onSelectAudio: (AudioMode) -> Unit,
   onSelectScale: (ScaleMode) -> Unit,
+  onTogglePreferSubStream: (Boolean) -> Unit,
   onToggleAutoReconnect: (Boolean) -> Unit,
   onSelectReconnectDelay: (Int) -> Unit,
   onSelectCarouselInterval: (Int) -> Unit,
@@ -165,6 +166,13 @@ fun SettingsOverlay(
             }
           }
         }
+
+        SettingSwitchRow(
+          title = "多宫格自动使用子码流",
+          subtitle = "4/6/9/16 宫格优先播放低带宽子码流，全屏或1宫格自动切高清主码流",
+          checked = settings.preferSubStreamInGrid,
+          onCheckedChange = onTogglePreferSubStream,
+        )
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
 

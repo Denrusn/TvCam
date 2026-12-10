@@ -16,14 +16,19 @@ class CameraRepository(private val cameraDao: CameraDao) {
     rtspUrl: String,
     enabled: Boolean = true,
     useTcp: Boolean = true,
+    subRtspUrl: String = "",
   ): Result<Long> {
     val cleanName = name.trim()
     val cleanUrl = rtspUrl.trim()
+    val cleanSub = subRtspUrl.trim()
     if (cleanName.isEmpty()) {
       return Result.failure(IllegalArgumentException("摄像头名称不能为空"))
     }
     if (!isValidStreamUrl(cleanUrl)) {
       return Result.failure(IllegalArgumentException("请输入有效的 RTSP 或流媒体地址 (如 rtsp://...)"))
+    }
+    if (cleanSub.isNotEmpty() && !isValidStreamUrl(cleanSub)) {
+      return Result.failure(IllegalArgumentException("子码流地址格式无效"))
     }
     val nextOrder = (cameraDao.getMaxSortOrder() ?: -1) + 1
     val id =
@@ -34,6 +39,7 @@ class CameraRepository(private val cameraDao: CameraDao) {
           sortOrder = nextOrder,
           enabled = enabled,
           useTcp = useTcp,
+          subRtspUrl = cleanSub,
         )
       )
     return Result.success(id)
@@ -45,14 +51,19 @@ class CameraRepository(private val cameraDao: CameraDao) {
     rtspUrl: String,
     enabled: Boolean,
     useTcp: Boolean,
+    subRtspUrl: String? = null,
   ): Result<Unit> {
     val cleanName = name.trim()
     val cleanUrl = rtspUrl.trim()
+    val cleanSub = subRtspUrl?.trim()
     if (cleanName.isEmpty()) {
       return Result.failure(IllegalArgumentException("摄像头名称不能为空"))
     }
     if (!isValidStreamUrl(cleanUrl)) {
       return Result.failure(IllegalArgumentException("请输入有效的 RTSP 或流媒体地址 (如 rtsp://...)"))
+    }
+    if (!cleanSub.isNullOrEmpty() && !isValidStreamUrl(cleanSub)) {
+      return Result.failure(IllegalArgumentException("子码流地址格式无效"))
     }
     val existing =
       cameraDao.getCameraById(id)
@@ -63,9 +74,80 @@ class CameraRepository(private val cameraDao: CameraDao) {
         rtspUrl = cleanUrl,
         enabled = enabled,
         useTcp = useTcp,
+        subRtspUrl = cleanSub ?: existing.subRtspUrl,
       )
     )
     return Result.success(Unit)
+  }
+
+  suspend fun upsertOnvifCamera(
+    name: String,
+    rtspUrl: String,
+    subRtspUrl: String,
+    onvifXAddr: String,
+    mediaXAddr: String,
+    ptzXAddr: String,
+    username: String,
+    password: String,
+    profileToken: String,
+    ptzSupported: Boolean,
+    useTcp: Boolean = true,
+    enabled: Boolean = true,
+  ): Result<Long> {
+    val cleanName = name.trim().ifEmpty { "ONVIF 摄像头" }
+    val cleanUrl = rtspUrl.trim()
+    val cleanSub = subRtspUrl.trim()
+    val cleanXAddr = onvifXAddr.trim()
+    if (!isValidStreamUrl(cleanUrl)) {
+      return Result.failure(IllegalArgumentException("未能获取有效的 RTSP 主码流地址"))
+    }
+    val existing =
+      if (cleanXAddr.isNotEmpty()) {
+        cameraDao.getAllCamerasOnce().firstOrNull { it.onvifXAddr.equals(cleanXAddr, ignoreCase = true) }
+      } else {
+        null
+      }
+
+    if (existing != null) {
+      cameraDao.updateCamera(
+        existing.copy(
+          name = cleanName,
+          rtspUrl = cleanUrl,
+          subRtspUrl = cleanSub,
+          onvifXAddr = cleanXAddr,
+          onvifMediaXAddr = mediaXAddr.trim(),
+          onvifPtzXAddr = ptzXAddr.trim(),
+          onvifUsername = username,
+          onvifPassword = password,
+          onvifProfileToken = profileToken.trim(),
+          ptzSupported = ptzSupported,
+          useTcp = useTcp,
+          enabled = enabled,
+        )
+      )
+      return Result.success(existing.id)
+    }
+
+    val nextOrder = (cameraDao.getMaxSortOrder() ?: -1) + 1
+    val id =
+      cameraDao.insertCamera(
+        CameraEntity(
+          name = cleanName,
+          rtspUrl = cleanUrl,
+          sortOrder = nextOrder,
+          enabled = enabled,
+          useTcp = useTcp,
+          subRtspUrl = cleanSub,
+          onvifXAddr = cleanXAddr,
+          onvifMediaXAddr = mediaXAddr.trim(),
+          onvifPtzXAddr = ptzXAddr.trim(),
+          onvifUsername = username,
+          onvifPassword = password,
+          onvifProfileToken = profileToken.trim(),
+          ptzSupported = ptzSupported,
+        )
+      )
+    return Result.success(id)
   }
 
   suspend fun setCameraEnabled(id: Long, enabled: Boolean) {
