@@ -9,7 +9,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
 import com.example.data.local.CameraEntity
 import com.example.data.preferences.MonitorSettings
@@ -27,11 +37,48 @@ fun CameraGridBoard(
   onCameraFocusChanged: (Long, Boolean) -> Unit,
   onEmptySlotClick: () -> Unit,
   modifier: Modifier = Modifier,
+  fullscreenTileFocusRequester: FocusRequester? = null,
+  fullscreenControlsFocusRequester: FocusRequester? = null,
+  onFullscreenStepCamera: ((Int) -> Unit)? = null,
+  topRowUpFocusRequester: FocusRequester? = null,
+  restoreFocusCameraId: Long? = null,
+  onRestoredFocus: () -> Unit = {},
 ) {
   // If a camera is opened in fullscreen inspection mode, show it in 1x1
   val fullscreenCamera = focusedCameraId?.let { id -> cameras.firstOrNull { it.id == id } }
   if (fullscreenCamera != null) {
     val slotNum = cameras.indexOfFirst { it.id == fullscreenCamera.id } + 1
+    var tileModifier = modifier.fillMaxSize()
+    if (fullscreenTileFocusRequester != null) {
+      tileModifier = tileModifier.focusRequester(fullscreenTileFocusRequester)
+    }
+    if (fullscreenControlsFocusRequester != null) {
+      tileModifier =
+        tileModifier.focusProperties {
+          down = fullscreenControlsFocusRequester
+        }
+    }
+    if (onFullscreenStepCamera != null) {
+      tileModifier =
+        tileModifier.onPreviewKeyEvent { event ->
+          if (event.type == KeyEventType.KeyDown) {
+            when (event.key) {
+              Key.DirectionLeft -> {
+                onFullscreenStepCamera(-1)
+                true
+              }
+              Key.DirectionRight -> {
+                onFullscreenStepCamera(1)
+                true
+              }
+              else -> false
+            }
+          } else {
+            false
+          }
+        }
+    }
+
     RtspStreamTile(
       camera = fullscreenCamera,
       slotNumber = slotNum,
@@ -44,7 +91,7 @@ fun CameraGridBoard(
       isFullscreen = true,
       onClick = { onCameraClick(fullscreenCamera) },
       onFocusChanged = { focused -> onCameraFocusChanged(fullscreenCamera.id, focused) },
-      modifier = modifier.fillMaxSize(),
+      modifier = tileModifier,
     )
     return
   }
@@ -55,6 +102,21 @@ fun CameraGridBoard(
   val pageCameras =
     (0 until slotsPerPage).map { offset -> cameras.getOrNull(startIndex + offset) }
   val isCompactTile = mode == GridLayoutMode.SIXTEEN || mode == GridLayoutMode.NINE
+
+  val restoreFocusRequester = remember { FocusRequester() }
+  val restoreTargetIndex =
+    if (restoreFocusCameraId != null) {
+      pageCameras.indexOfFirst { it?.id == restoreFocusCameraId }
+    } else {
+      -1
+    }
+
+  LaunchedEffect(restoreFocusCameraId, restoreTargetIndex, pageIndex) {
+    if (restoreFocusCameraId != null && restoreTargetIndex >= 0) {
+      runCatching { restoreFocusRequester.requestFocus() }
+      onRestoredFocus()
+    }
+  }
 
   BoxWithConstraints(modifier = modifier.fillMaxSize().padding(4.dp)) {
     val isLandscape = maxWidth >= maxHeight
@@ -68,6 +130,9 @@ fun CameraGridBoard(
         settings = settings,
         isLandscape = isLandscape,
         gap = gap,
+        topRowUpFocusRequester = topRowUpFocusRequester,
+        restoreTargetIndex = restoreTargetIndex,
+        restoreFocusRequester = restoreFocusRequester,
         onCameraClick = onCameraClick,
         onCameraFocusChanged = onCameraFocusChanged,
         onEmptySlotClick = onEmptySlotClick,
@@ -97,6 +162,16 @@ fun CameraGridBoard(
               val slotIdx = r * cols + c
               val cam = pageCameras.getOrNull(slotIdx)
               val globalSlotNumber = startIndex + slotIdx + 1
+              var slotMod = Modifier.weight(1f).fillMaxHeight()
+              if (r == 0 && topRowUpFocusRequester != null) {
+                slotMod =
+                  slotMod.focusProperties {
+                    up = topRowUpFocusRequester
+                  }
+              }
+              if (slotIdx == restoreTargetIndex) {
+                slotMod = slotMod.focusRequester(restoreFocusRequester)
+              }
               GridSlotContent(
                 camera = cam,
                 slotNumber = globalSlotNumber,
@@ -106,7 +181,7 @@ fun CameraGridBoard(
                 onCameraClick = onCameraClick,
                 onCameraFocusChanged = onCameraFocusChanged,
                 onEmptySlotClick = onEmptySlotClick,
-                modifier = Modifier.weight(1f).fillMaxHeight(),
+                modifier = slotMod,
               )
             }
           }
@@ -124,10 +199,24 @@ private fun OnePlusFiveGrid(
   settings: MonitorSettings,
   isLandscape: Boolean,
   gap: androidx.compose.ui.unit.Dp,
+  topRowUpFocusRequester: FocusRequester?,
+  restoreTargetIndex: Int,
+  restoreFocusRequester: FocusRequester,
   onCameraClick: (CameraEntity) -> Unit,
   onCameraFocusChanged: (Long, Boolean) -> Unit,
   onEmptySlotClick: () -> Unit,
 ) {
+  fun slotModifier(base: Modifier, idx: Int, isTopEdge: Boolean): Modifier {
+    var mod = base
+    if (isTopEdge && topRowUpFocusRequester != null) {
+      mod = mod.focusProperties { up = topRowUpFocusRequester }
+    }
+    if (idx == restoreTargetIndex) {
+      mod = mod.focusRequester(restoreFocusRequester)
+    }
+    return mod
+  }
+
   if (isLandscape) {
     // 1 large 2x2 top-left + 2 right + 3 bottom
     Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(gap)) {
@@ -144,7 +233,7 @@ private fun OnePlusFiveGrid(
           onCameraClick = onCameraClick,
           onCameraFocusChanged = onCameraFocusChanged,
           onEmptySlotClick = onEmptySlotClick,
-          modifier = Modifier.weight(2f).fillMaxHeight(),
+          modifier = slotModifier(Modifier.weight(2f).fillMaxHeight(), 0, isTopEdge = true),
         )
         Column(
           modifier = Modifier.weight(1f).fillMaxHeight(),
@@ -160,7 +249,7 @@ private fun OnePlusFiveGrid(
               onCameraClick = onCameraClick,
               onCameraFocusChanged = onCameraFocusChanged,
               onEmptySlotClick = onEmptySlotClick,
-              modifier = Modifier.weight(1f).fillMaxWidth(),
+              modifier = slotModifier(Modifier.weight(1f).fillMaxWidth(), i, isTopEdge = i == 1),
             )
           }
         }
@@ -179,7 +268,7 @@ private fun OnePlusFiveGrid(
             onCameraClick = onCameraClick,
             onCameraFocusChanged = onCameraFocusChanged,
             onEmptySlotClick = onEmptySlotClick,
-            modifier = Modifier.weight(1f).fillMaxHeight(),
+            modifier = slotModifier(Modifier.weight(1f).fillMaxHeight(), i, isTopEdge = false),
           )
         }
       }
@@ -196,7 +285,7 @@ private fun OnePlusFiveGrid(
         onCameraClick = onCameraClick,
         onCameraFocusChanged = onCameraFocusChanged,
         onEmptySlotClick = onEmptySlotClick,
-        modifier = Modifier.weight(1.6f).fillMaxWidth(),
+        modifier = slotModifier(Modifier.weight(1.6f).fillMaxWidth(), 0, isTopEdge = true),
       )
       Row(
         modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -212,7 +301,7 @@ private fun OnePlusFiveGrid(
             onCameraClick = onCameraClick,
             onCameraFocusChanged = onCameraFocusChanged,
             onEmptySlotClick = onEmptySlotClick,
-            modifier = Modifier.weight(1f).fillMaxHeight(),
+            modifier = slotModifier(Modifier.weight(1f).fillMaxHeight(), i, isTopEdge = false),
           )
         }
       }
@@ -230,7 +319,7 @@ private fun OnePlusFiveGrid(
             onCameraClick = onCameraClick,
             onCameraFocusChanged = onCameraFocusChanged,
             onEmptySlotClick = onEmptySlotClick,
-            modifier = Modifier.weight(1f).fillMaxHeight(),
+            modifier = slotModifier(Modifier.weight(1f).fillMaxHeight(), i, isTopEdge = false),
           )
         }
       }

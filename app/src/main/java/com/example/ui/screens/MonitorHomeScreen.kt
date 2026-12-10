@@ -20,9 +20,11 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -64,6 +66,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -96,6 +101,68 @@ fun MonitorHomeScreen(viewModel: MonitorViewModel) {
   val context = LocalContext.current
   val snackbarHostState = remember { SnackbarHostState() }
   var showQuickAddDialog by remember { mutableStateOf(false) }
+
+  val hudPrimaryFocusRequester = remember { FocusRequester() }
+  val showHudPillRequester = remember { FocusRequester() }
+  val fullscreenTileRequester = remember { FocusRequester() }
+  val backToGridRequester = remember { FocusRequester() }
+
+  var prevHudVisible by remember { mutableStateOf(state.isHudVisible) }
+  var prevFocusedCameraId by remember { mutableStateOf<Long?>(null) }
+  var pendingRestoreCameraId by remember { mutableStateOf<Long?>(null) }
+  var prevOverlay by remember { mutableStateOf(MonitorOverlay.NONE) }
+  var prevQuickAddOpen by remember { mutableStateOf(false) }
+
+  // Focus fullscreen controls when entering fullscreen; restore grid focus when exiting
+  LaunchedEffect(state.focusedCameraId, state.activeOverlay) {
+    val curFocused = state.focusedCameraId
+    if (prevFocusedCameraId == null && curFocused != null && state.activeOverlay == MonitorOverlay.NONE) {
+      delay(40)
+      runCatching { backToGridRequester.requestFocus() }
+    } else if (prevFocusedCameraId != null && curFocused == null) {
+      pendingRestoreCameraId = prevFocusedCameraId
+    }
+    prevFocusedCameraId = curFocused
+  }
+
+  // Smoothly transfer focus when toggling top HUD bar visibility
+  LaunchedEffect(state.isHudVisible, state.focusedCameraId, state.activeOverlay, state.enabledCameras.isEmpty()) {
+    if (
+      state.enabledCameras.isNotEmpty() &&
+        state.focusedCameraId == null &&
+        state.activeOverlay == MonitorOverlay.NONE &&
+        !showQuickAddDialog
+    ) {
+      if (state.isHudVisible && !prevHudVisible) {
+        delay(40)
+        runCatching { hudPrimaryFocusRequester.requestFocus() }
+      } else if (!state.isHudVisible && prevHudVisible) {
+        delay(40)
+        runCatching { showHudPillRequester.requestFocus() }
+      }
+    }
+    prevHudVisible = state.isHudVisible
+  }
+
+  // Restore sensible focus when closing overlays / quick add dialog
+  LaunchedEffect(state.activeOverlay, showQuickAddDialog) {
+    val closedOverlay = prevOverlay != MonitorOverlay.NONE && state.activeOverlay == MonitorOverlay.NONE
+    val closedQuickAdd = prevQuickAddOpen && !showQuickAddDialog
+    if ((closedOverlay || closedQuickAdd) && state.activeOverlay == MonitorOverlay.NONE && !showQuickAddDialog) {
+      delay(40)
+      if (state.focusedCameraId != null) {
+        runCatching { backToGridRequester.requestFocus() }
+      } else if (state.enabledCameras.isNotEmpty()) {
+        if (state.isHudVisible) {
+          runCatching { hudPrimaryFocusRequester.requestFocus() }
+        } else {
+          runCatching { showHudPillRequester.requestFocus() }
+        }
+      }
+    }
+    prevOverlay = state.activeOverlay
+    prevQuickAddOpen = showQuickAddDialog
+  }
 
   // Keep screen on for surveillance TV monitoring
   DisposableEffect(state.settings.keepScreenOn) {
@@ -142,7 +209,9 @@ fun MonitorHomeScreen(viewModel: MonitorViewModel) {
             if (event.type == KeyEventType.KeyDown) {
               when (event.key) {
                 Key.Menu, Key.Info -> {
-                  viewModel.toggleHudVisibility()
+                  if (state.focusedCameraId == null) {
+                    viewModel.toggleHudVisibility()
+                  }
                   true
                 }
                 Key.ChannelUp, Key.MediaPrevious -> {
@@ -172,51 +241,49 @@ fun MonitorHomeScreen(viewModel: MonitorViewModel) {
           onOpenSettings = { viewModel.openOverlay(MonitorOverlay.SETTINGS) },
           modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),
         )
-      } else {
-        // Live multi-grid video wall
-        CameraGridBoard(
-          cameras = state.enabledCameras,
-          pageIndex = state.currentPage,
-          focusedCameraId = state.focusedCameraId,
-          activeTileCameraId = state.activeTileCameraId,
-          settings = state.settings,
-          onCameraClick = { cam ->
-            if (state.focusedCameraId == cam.id) {
-              viewModel.setFocusedCamera(null)
-            } else {
-              viewModel.setFocusedCamera(cam.id)
-            }
-          },
-          onCameraFocusChanged = viewModel::onTileFocusChanged,
-          onEmptySlotClick = { showQuickAddDialog = true },
-          modifier = Modifier.fillMaxSize(),
-        )
-
-        // Fullscreen single camera floating controls
-        if (state.focusedCameraId != null && state.activeOverlay == MonitorOverlay.NONE) {
-          FullscreenCameraControls(
-            onBackToGrid = { viewModel.setFocusedCamera(null) },
-            onPrevCamera = { viewModel.stepFocusedCamera(-1) },
-            onNextCamera = { viewModel.stepFocusedCamera(1) },
-            modifier =
-              Modifier.align(Alignment.BottomCenter)
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(16.dp),
+      } else if (state.focusedCameraId != null) {
+        // Fullscreen single-camera view with explicit bidirectional D-pad link to floating controls
+        Box(modifier = Modifier.fillMaxSize()) {
+          CameraGridBoard(
+            cameras = state.enabledCameras,
+            pageIndex = state.currentPage,
+            focusedCameraId = state.focusedCameraId,
+            activeTileCameraId = state.activeTileCameraId,
+            settings = state.settings,
+            onCameraClick = { viewModel.setFocusedCamera(null) },
+            onCameraFocusChanged = viewModel::onTileFocusChanged,
+            onEmptySlotClick = { showQuickAddDialog = true },
+            fullscreenTileFocusRequester = fullscreenTileRequester,
+            fullscreenControlsFocusRequester = backToGridRequester,
+            onFullscreenStepCamera = viewModel::stepFocusedCamera,
+            modifier = Modifier.fillMaxSize(),
           )
-        }
 
-        // Top HUD Control Bar (when not in fullscreen focus)
-        if (state.focusedCameraId == null) {
+          if (state.activeOverlay == MonitorOverlay.NONE) {
+            FullscreenCameraControls(
+              onBackToGrid = { viewModel.setFocusedCamera(null) },
+              onPrevCamera = { viewModel.stepFocusedCamera(-1) },
+              onNextCamera = { viewModel.stepFocusedCamera(1) },
+              backButtonRequester = backToGridRequester,
+              upToVideoRequester = fullscreenTileRequester,
+              modifier =
+                Modifier.align(Alignment.BottomCenter)
+                  .windowInsetsPadding(WindowInsets.safeDrawing)
+                  .padding(16.dp),
+            )
+          }
+        }
+      } else {
+        // Non-overlapping vertical split so D-pad Up from top row naturally reaches top HUD bar
+        Column(modifier = Modifier.fillMaxSize()) {
           AnimatedVisibility(
             visible = state.isHudVisible,
             enter = fadeIn(),
             exit = fadeOut(),
-            modifier =
-              Modifier.align(Alignment.TopCenter)
-                .windowInsetsPadding(WindowInsets.safeDrawing),
           ) {
             MonitorTopHudBar(
               state = state,
+              primaryFocusRequester = hudPrimaryFocusRequester,
               onSelectGrid = viewModel::setGridMode,
               onPrevPage = { viewModel.stepPage(-1) },
               onNextPage = { viewModel.stepPage(1) },
@@ -224,36 +291,59 @@ fun MonitorHomeScreen(viewModel: MonitorViewModel) {
               onOpenManager = { viewModel.openOverlay(MonitorOverlay.CAMERA_MANAGER) },
               onOpenSettings = { viewModel.openOverlay(MonitorOverlay.SETTINGS) },
               onHideHud = { viewModel.setHudVisible(false) },
+              modifier =
+                Modifier.windowInsetsPadding(
+                  WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+                ),
             )
           }
 
-          if (!state.isHudVisible) {
-            com.example.ui.components.TvFocusableSurface(
-              onClick = { viewModel.setHudVisible(true) },
-              shape = RoundedCornerShape(999.dp),
-              containerColor = Color.Black.copy(alpha = 0.68f),
-              modifier =
-                Modifier.align(Alignment.TopEnd)
-                  .windowInsetsPadding(WindowInsets.safeDrawing)
-                  .padding(12.dp)
-                  .testTag("show_hud_pill"),
-            ) {
-              Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+          Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            CameraGridBoard(
+              cameras = state.enabledCameras,
+              pageIndex = state.currentPage,
+              focusedCameraId = null,
+              activeTileCameraId = state.activeTileCameraId,
+              settings = state.settings,
+              onCameraClick = { cam -> viewModel.setFocusedCamera(cam.id) },
+              onCameraFocusChanged = viewModel::onTileFocusChanged,
+              onEmptySlotClick = { showQuickAddDialog = true },
+              topRowUpFocusRequester = if (!state.isHudVisible) showHudPillRequester else null,
+              restoreFocusCameraId = pendingRestoreCameraId,
+              onRestoredFocus = { pendingRestoreCameraId = null },
+              modifier = Modifier.fillMaxSize(),
+            )
+
+            if (!state.isHudVisible) {
+              com.example.ui.components.TvFocusableSurface(
+                onClick = { viewModel.setHudVisible(true) },
+                shape = RoundedCornerShape(999.dp),
+                containerColor = Color.Black.copy(alpha = 0.72f),
+                focusedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                modifier =
+                  Modifier.align(Alignment.TopEnd)
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(12.dp)
+                    .focusRequester(showHudPillRequester)
+                    .testTag("show_hud_pill"),
               ) {
-                Icon(
-                  Icons.Filled.Menu,
-                  contentDescription = "显示菜单栏",
-                  tint = MaterialTheme.colorScheme.primary,
-                  modifier = Modifier.size(16.dp),
-                )
-                Text(
-                  text = "${state.settings.gridMode.shortLabel} · 菜单",
-                  style = MaterialTheme.typography.labelMedium,
-                  color = Color.White,
-                )
+                Row(
+                  modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                  Icon(
+                    Icons.Filled.Menu,
+                    contentDescription = "显示菜单栏",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp),
+                  )
+                  Text(
+                    text = "${state.settings.gridMode.shortLabel} · 菜单",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color.White,
+                  )
+                }
               }
             }
           }
@@ -346,6 +436,7 @@ fun MonitorHomeScreen(viewModel: MonitorViewModel) {
 @Composable
 private fun MonitorTopHudBar(
   state: MonitorUiState,
+  primaryFocusRequester: FocusRequester,
   onSelectGrid: (GridLayoutMode) -> Unit,
   onPrevPage: () -> Unit,
   onNextPage: () -> Unit,
@@ -353,6 +444,7 @@ private fun MonitorTopHudBar(
   onOpenManager: () -> Unit,
   onOpenSettings: () -> Unit,
   onHideHud: () -> Unit,
+  modifier: Modifier = Modifier,
 ) {
   var clockText by remember { mutableStateOf("") }
   LaunchedEffect(state.settings.showClockHud) {
@@ -367,9 +459,9 @@ private fun MonitorTopHudBar(
 
   Surface(
     shape = RoundedCornerShape(14.dp),
-    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
     tonalElevation = 6.dp,
-    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+    modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
   ) {
     FlowRow(
       modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
@@ -452,7 +544,7 @@ private fun MonitorTopHudBar(
           onClick = onOpenQr,
           selected = state.lanServer.isRunning,
           contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-          modifier = Modifier.testTag("hud_qr_button"),
+          modifier = Modifier.focusRequester(primaryFocusRequester).testTag("hud_qr_button"),
         ) {
           Icon(Icons.Filled.QrCode2, contentDescription = null, modifier = Modifier.size(18.dp))
           Spacer(Modifier.width(4.dp))
@@ -496,11 +588,13 @@ private fun FullscreenCameraControls(
   onBackToGrid: () -> Unit,
   onPrevCamera: () -> Unit,
   onNextCamera: () -> Unit,
+  backButtonRequester: FocusRequester,
+  upToVideoRequester: FocusRequester,
   modifier: Modifier = Modifier,
 ) {
   Surface(
     shape = RoundedCornerShape(14.dp),
-    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
     modifier = modifier,
   ) {
     Row(
@@ -511,17 +605,26 @@ private fun FullscreenCameraControls(
       TvActionButton(
         onClick = onBackToGrid,
         selected = true,
-        modifier = Modifier.testTag("exit_fullscreen_button"),
+        modifier =
+          Modifier.focusRequester(backButtonRequester)
+            .focusProperties { up = upToVideoRequester }
+            .testTag("exit_fullscreen_button"),
       ) {
         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(6.dp))
         Text("返回多宫格")
       }
-      TvActionButton(onClick = onPrevCamera) {
+      TvActionButton(
+        onClick = onPrevCamera,
+        modifier = Modifier.focusProperties { up = upToVideoRequester }.testTag("fullscreen_prev_button"),
+      ) {
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "上一个摄像头")
         Text("上一路")
       }
-      TvActionButton(onClick = onNextCamera) {
+      TvActionButton(
+        onClick = onNextCamera,
+        modifier = Modifier.focusProperties { up = upToVideoRequester }.testTag("fullscreen_next_button"),
+      ) {
         Text("下一路")
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "下一个摄像头")
       }
@@ -611,6 +714,14 @@ private fun OnboardingInfoColumn(
   onOpenSettings: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val addButtonFocusRequester = remember { FocusRequester() }
+  LaunchedEffect(state.activeOverlay) {
+    if (state.activeOverlay == MonitorOverlay.NONE) {
+      delay(40)
+      runCatching { addButtonFocusRequester.requestFocus() }
+    }
+  }
+
   Column(
     modifier = modifier,
     verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -663,7 +774,9 @@ private fun OnboardingInfoColumn(
       TvActionButton(
         onClick = onOpenQuickAdd,
         selected = true,
-        modifier = Modifier.testTag("onboarding_add_camera_button"),
+        modifier =
+          Modifier.focusRequester(addButtonFocusRequester)
+            .testTag("onboarding_add_camera_button"),
       ) {
         Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(6.dp))

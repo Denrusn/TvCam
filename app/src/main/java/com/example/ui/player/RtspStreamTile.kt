@@ -2,6 +2,7 @@ package com.example.ui.player
 
 import android.net.Uri
 import android.view.LayoutInflater
+import android.view.ViewGroup
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -241,6 +242,10 @@ fun RtspStreamTile(
           val view =
             LayoutInflater.from(ctx).inflate(R.layout.rtsp_player_view, null, false) as PlayerView
           view.player = player
+          // Prevent AndroidView / PlayerView from stealing D-pad focus on Android TV
+          view.isFocusable = false
+          view.isFocusableInTouchMode = false
+          view.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
           view.resizeMode =
             if (scaleMode == ScaleMode.FILL) AspectRatioFrameLayout.RESIZE_MODE_ZOOM
             else AspectRatioFrameLayout.RESIZE_MODE_FIT
@@ -381,17 +386,23 @@ fun RtspStreamTile(
         }
       }
 
-      // Bottom focus prompt for TV D-pad users
-      if (isTileFocused && !isFullscreen && !compactMode) {
+      // Focus prompt for TV D-pad users
+      if (isTileFocused && !compactMode) {
         Text(
-          text = "按确认键全屏聚焦",
+          text =
+            if (isFullscreen) "按确认键返回多宫格 · 按下键选择下方操作 · 左右键切镜头"
+            else "按确认键全屏聚焦",
           fontSize = 11.sp,
           color = MaterialTheme.colorScheme.primary,
           modifier =
-            Modifier.align(Alignment.BottomEnd)
-              .padding(8.dp)
+            Modifier.align(if (isFullscreen) Alignment.TopCenter else Alignment.BottomEnd)
+              .padding(
+                top = if (isFullscreen) 46.dp else 0.dp,
+                end = if (isFullscreen) 0.dp else 8.dp,
+                bottom = if (isFullscreen) 0.dp else 8.dp,
+              )
               .clip(RoundedCornerShape(6.dp))
-              .background(Color.Black.copy(alpha = 0.78f))
+              .background(Color.Black.copy(alpha = 0.8f))
               .padding(horizontal = 8.dp, vertical = 3.dp),
         )
       }

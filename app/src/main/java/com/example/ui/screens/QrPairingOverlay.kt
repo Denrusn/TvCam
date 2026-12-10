@@ -32,10 +32,10 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,17 +43,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.network.LanServerUiState
 import com.example.ui.components.TvActionButton
+import com.example.ui.components.TvOutlinedTextField
 import com.example.ui.theme.CrimsonError
 import com.example.ui.theme.EmeraldLive
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -70,6 +75,12 @@ fun QrPairingOverlay(
   BackHandler { onClose() }
 
   var pinDraft by remember(currentPin) { mutableStateOf(currentPin) }
+  val initialFocusRequester = remember { FocusRequester() }
+
+  LaunchedEffect(Unit) {
+    delay(40)
+    runCatching { initialFocusRequester.requestFocus() }
+  }
 
   Box(
     modifier =
@@ -134,7 +145,9 @@ fun QrPairingOverlay(
 
           TvActionButton(
             onClick = onClose,
-            modifier = Modifier.testTag("close_qr_overlay_button"),
+            modifier =
+              Modifier.focusRequester(initialFocusRequester)
+                .testTag("close_qr_overlay_button"),
           ) {
             Icon(Icons.Filled.Close, contentDescription = "关闭扫码弹窗")
             Spacer(Modifier.width(4.dp))
@@ -342,11 +355,12 @@ private fun QrPairingDetailsSection(
       horizontalArrangement = Arrangement.spacedBy(8.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      OutlinedTextField(
+      TvOutlinedTextField(
         value = pinDraft,
         onValueChange = { if (it.length <= 12) onPinDraftChange(it) },
-        label = { Text("网页访问密码 (可选，留空不设密码)") },
-        singleLine = true,
+        label = "网页访问密码 (可选，留空不设密码)",
+        imeAction = ImeAction.Done,
+        onImeDone = { onSavePin(pinDraft) },
         modifier = Modifier.weight(1f),
       )
       TvActionButton(

@@ -37,27 +37,34 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.data.local.CameraEntity
 import com.example.ui.components.TvActionButton
+import com.example.ui.components.TvOutlinedTextField
+import com.example.ui.components.TvSettingSwitchRow
 import com.example.ui.theme.CrimsonError
 import com.example.ui.theme.EmeraldLive
+import kotlinx.coroutines.delay
 
 @Composable
 fun CameraManagerOverlay(
@@ -75,6 +82,19 @@ fun CameraManagerOverlay(
 
   var showAddEditDialog by remember { mutableStateOf(false) }
   var editingCamera by remember { mutableStateOf<CameraEntity?>(null) }
+  val addCameraFocusRequester = remember { FocusRequester() }
+
+  LaunchedEffect(Unit) {
+    delay(40)
+    runCatching { addCameraFocusRequester.requestFocus() }
+  }
+
+  LaunchedEffect(showAddEditDialog) {
+    if (!showAddEditDialog) {
+      delay(40)
+      runCatching { addCameraFocusRequester.requestFocus() }
+    }
+  }
 
   Box(
     modifier =
@@ -118,7 +138,9 @@ fun CameraManagerOverlay(
                 showAddEditDialog = true
               },
               selected = true,
-              modifier = Modifier.testTag("manager_add_camera_button"),
+              modifier =
+                Modifier.focusRequester(addCameraFocusRequester)
+                  .testTag("manager_add_camera_button"),
             ) {
               Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
               Spacer(Modifier.width(4.dp))
@@ -174,6 +196,7 @@ fun CameraManagerOverlay(
               CameraManagerRow(
                 camera = cam,
                 index = index,
+                totalCount = cameras.size,
                 isFirst = index == 0,
                 isLast = index == cameras.lastIndex,
                 onMoveUp = { onMoveCamera(cam.id, -1) },
@@ -194,24 +217,29 @@ fun CameraManagerOverlay(
   }
 
   if (showAddEditDialog) {
-    AddEditCameraDialog(
-      initialCamera = editingCamera,
-      onDismiss = { showAddEditDialog = false },
-      onSave = { name, url, enabled, useTcp, onError ->
-        val existing = editingCamera
-        if (existing == null) {
-          onAddCamera(name, url, enabled, useTcp) { res ->
-            if (res.isSuccess) showAddEditDialog = false
-            else onError(res.exceptionOrNull()?.message ?: "添加失败")
+    Dialog(
+      onDismissRequest = { showAddEditDialog = false },
+      properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+      AddEditCameraDialog(
+        initialCamera = editingCamera,
+        onDismiss = { showAddEditDialog = false },
+        onSave = { name, url, enabled, useTcp, onError ->
+          val existing = editingCamera
+          if (existing == null) {
+            onAddCamera(name, url, enabled, useTcp) { res ->
+              if (res.isSuccess) showAddEditDialog = false
+              else onError(res.exceptionOrNull()?.message ?: "添加失败")
+            }
+          } else {
+            onUpdateCamera(existing.id, name, url, enabled, useTcp) { res ->
+              if (res.isSuccess) showAddEditDialog = false
+              else onError(res.exceptionOrNull()?.message ?: "保存失败")
+            }
           }
-        } else {
-          onUpdateCamera(existing.id, name, url, enabled, useTcp) { res ->
-            if (res.isSuccess) showAddEditDialog = false
-            else onError(res.exceptionOrNull()?.message ?: "保存失败")
-          }
-        }
-      },
-    )
+        },
+      )
+    }
   }
 }
 
@@ -220,6 +248,7 @@ fun CameraManagerOverlay(
 private fun CameraManagerRow(
   camera: CameraEntity,
   index: Int,
+  totalCount: Int,
   isFirst: Boolean,
   isLast: Boolean,
   onMoveUp: () -> Unit,
@@ -229,6 +258,16 @@ private fun CameraManagerRow(
   onEdit: () -> Unit,
   onDelete: () -> Unit,
 ) {
+  val editRequester = remember { FocusRequester() }
+  var confirmDelete by remember(camera.id) { mutableStateOf(false) }
+
+  LaunchedEffect(confirmDelete) {
+    if (confirmDelete) {
+      delay(4000L)
+      confirmDelete = false
+    }
+  }
+
   Surface(
     shape = RoundedCornerShape(14.dp),
     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (camera.enabled) 1f else 0.55f),
@@ -293,17 +332,39 @@ private fun CameraManagerRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        TvActionButton(onClick = onMoveUp, enabled = !isFirst) {
+        TvActionButton(
+          onClick = {
+            if (index <= 1) {
+              runCatching { editRequester.requestFocus() }
+            }
+            onMoveUp()
+          },
+          enabled = !isFirst,
+        ) {
           Icon(Icons.Filled.ArrowUpward, contentDescription = "上移", modifier = Modifier.size(16.dp))
           Spacer(Modifier.width(4.dp))
           Text("上移")
         }
-        TvActionButton(onClick = onMoveDown, enabled = !isLast) {
+        TvActionButton(
+          onClick = {
+            if (index >= totalCount - 2) {
+              runCatching { editRequester.requestFocus() }
+            }
+            onMoveDown()
+          },
+          enabled = !isLast,
+        ) {
           Icon(Icons.Filled.ArrowDownward, contentDescription = "下移", modifier = Modifier.size(16.dp))
           Spacer(Modifier.width(4.dp))
           Text("下移")
         }
-        TvActionButton(onClick = onMoveTop, enabled = !isFirst) {
+        TvActionButton(
+          onClick = {
+            runCatching { editRequester.requestFocus() }
+            onMoveTop()
+          },
+          enabled = !isFirst,
+        ) {
           Icon(Icons.Filled.VerticalAlignTop, contentDescription = "置顶", modifier = Modifier.size(16.dp))
           Spacer(Modifier.width(4.dp))
           Text("置顶")
@@ -317,12 +378,28 @@ private fun CameraManagerRow(
           Spacer(Modifier.width(4.dp))
           Text(if (camera.enabled) "隐藏" else "启用")
         }
-        TvActionButton(onClick = onEdit) {
+        TvActionButton(
+          onClick = onEdit,
+          modifier = Modifier.focusRequester(editRequester),
+        ) {
           Icon(Icons.Filled.Edit, contentDescription = "编辑", modifier = Modifier.size(16.dp))
           Spacer(Modifier.width(4.dp))
           Text("编辑")
         }
-        TvActionButton(onClick = onDelete) {
+        TvActionButton(
+          onClick = {
+            if (confirmDelete) {
+              confirmDelete = false
+              onDelete()
+            } else {
+              confirmDelete = true
+            }
+          },
+          selected = confirmDelete,
+          onFocusStateChanged = { focused ->
+            if (!focused) confirmDelete = false
+          },
+        ) {
           Icon(
             Icons.Filled.Delete,
             contentDescription = "删除",
@@ -330,7 +407,7 @@ private fun CameraManagerRow(
             modifier = Modifier.size(16.dp),
           )
           Spacer(Modifier.width(4.dp))
-          Text("删除", color = CrimsonError)
+          Text(if (confirmDelete) "确认删除?" else "删除", color = CrimsonError)
         }
       }
     }
@@ -351,6 +428,14 @@ fun AddEditCameraDialog(
   var useTcp by remember(initialCamera) { mutableStateOf(initialCamera?.useTcp ?: true) }
   var enabled by remember(initialCamera) { mutableStateOf(initialCamera?.enabled ?: true) }
   var errorText by remember { mutableStateOf<String?>(null) }
+
+  val nameFocusRequester = remember { FocusRequester() }
+  val rtspFocusRequester = remember { FocusRequester() }
+
+  LaunchedEffect(Unit) {
+    delay(40)
+    runCatching { nameFocusRequester.requestFocus() }
+  }
 
   Box(
     modifier =
@@ -404,45 +489,41 @@ fun AddEditCameraDialog(
           }
         }
 
-        OutlinedTextField(
+        TvOutlinedTextField(
           value = name,
           onValueChange = {
             name = it
             errorText = null
           },
-          label = { Text("摄像头名称（如：大门口）") },
-          singleLine = true,
+          label = "摄像头名称（如：大门口）",
+          focusRequester = nameFocusRequester,
+          imeAction = ImeAction.Next,
           modifier = Modifier.fillMaxWidth().testTag("camera_name_input"),
         )
 
-        OutlinedTextField(
+        TvOutlinedTextField(
           value = rtspUrl,
           onValueChange = {
             rtspUrl = it
             errorText = null
           },
-          label = { Text("RTSP 流地址（rtsp://...）") },
-          singleLine = true,
+          label = "RTSP 流地址（rtsp://...）",
+          focusRequester = rtspFocusRequester,
+          imeAction = ImeAction.Done,
           modifier = Modifier.fillMaxWidth().testTag("camera_rtsp_input"),
         )
 
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Text("优先使用 RTSP over TCP（推荐，更稳定）", style = MaterialTheme.typography.bodyMedium)
-          Switch(checked = useTcp, onCheckedChange = { useTcp = it })
-        }
+        TvSettingSwitchRow(
+          title = "优先使用 RTSP over TCP（推荐，更稳定）",
+          checked = useTcp,
+          onCheckedChange = { useTcp = it },
+        )
 
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Text("在监控墙中启用显示", style = MaterialTheme.typography.bodyMedium)
-          Switch(checked = enabled, onCheckedChange = { enabled = it })
-        }
+        TvSettingSwitchRow(
+          title = "在监控墙中启用显示",
+          checked = enabled,
+          onCheckedChange = { enabled = it },
+        )
 
         if (errorText != null) {
           Text(
