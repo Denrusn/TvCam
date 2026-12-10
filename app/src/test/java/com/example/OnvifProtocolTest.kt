@@ -216,8 +216,8 @@ class OnvifProtocolTest {
         cnonceOverride = "0a4f113b",
       )
     assertTrue(auth.startsWith("Digest "))
-    assertTrue(auth.contains("""username="admin""""))
-    assertTrue(auth.contains("""response="""""))
+    assertTrue(auth.contains("username=\"admin\""))
+    assertTrue(auth.contains("response=\""))
   }
 
   @Test

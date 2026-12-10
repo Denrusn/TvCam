@@ -136,14 +136,20 @@ object OnvifSoapClient {
           retHost != baseHost
 
       val targetHost = if (needHostFix) baseHost else retHost
-      val targetPort =
+      val scheme = base.scheme ?: ret.scheme ?: "http"
+      val rawTargetPort =
         when {
           !needHostFix && ret.port > 0 -> ret.port
           needHostFix && base.port > 0 -> base.port
           ret.port > 0 -> ret.port
           else -> base.port
         }
-      val scheme = base.scheme ?: ret.scheme ?: "http"
+      val targetPort =
+        if ((scheme == "http" && rawTargetPort == 80) || (scheme == "https" && rawTargetPort == 443)) {
+          -1
+        } else {
+          rawTargetPort
+        }
       URI(scheme, null, targetHost, targetPort, ret.rawPath, ret.rawQuery, ret.rawFragment).toString()
     }.getOrDefault(returnedUrl)
   }
