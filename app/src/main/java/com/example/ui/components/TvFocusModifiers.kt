@@ -128,6 +128,7 @@ fun TvFocusableSurface(
   containerColor: Color = MaterialTheme.colorScheme.surface,
   focusedContainerColor: Color? = null,
   focusedBorderWidth: Dp = 2.5.dp,
+  showBorder: Boolean = true,
   onFocusStateChanged: ((Boolean) -> Unit)? = null,
   content: @Composable (isFocused: Boolean) -> Unit,
 ) {
@@ -145,7 +146,9 @@ fun TvFocusableSurface(
     enabled = enabled,
     shape = shape,
     color = resolvedContainerColor,
-    border = BorderStroke(if (isFocused) focusedBorderWidth else 1.dp, borderColor),
+    border =
+      if (showBorder) BorderStroke(if (isFocused) focusedBorderWidth else 1.dp, borderColor)
+      else null,
     modifier =
       modifier.onFocusChanged { state ->
         isFocused = state.isFocused

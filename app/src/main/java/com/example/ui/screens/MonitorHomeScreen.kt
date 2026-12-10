@@ -76,6 +76,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -99,6 +100,8 @@ import com.example.ui.MonitorViewModel
 import com.example.ui.OnvifUiState
 import com.example.ui.components.TvActionButton
 import com.example.ui.player.CameraGridBoard
+import com.example.ui.player.FullscreenBackAction
+import com.example.ui.player.FullscreenHudState
 import com.example.ui.player.HeadlessStreamHost
 import com.example.ui.theme.EmeraldLive
 import com.example.update.UpdateUiState
@@ -115,7 +118,7 @@ fun MonitorHomeScreen(viewModel: MonitorViewModel) {
   val context = LocalContext.current
   val snackbarHostState = remember { SnackbarHostState() }
   var showQuickAddDialog by remember { mutableStateOf(false) }
-  var showPtzPanel by remember { mutableStateOf(false) }
+  var hudState by remember { mutableStateOf(FullscreenHudState.initial()) }
 
   val hudPrimaryFocusRequester = remember { FocusRequester() }
   val showHudPillRequester = remember { FocusRequester() }
@@ -129,22 +132,69 @@ fun MonitorHomeScreen(viewModel: MonitorViewModel) {
   var prevOverlay by remember { mutableStateOf(MonitorOverlay.NONE) }
   var prevQuickAddOpen by remember { mutableStateOf(false) }
 
-  // Focus fullscreen controls when entering fullscreen; restore grid focus when exiting
+  // Enter fullscreen cleanly with hidden HUD & focus on video; restore grid focus when exiting
   LaunchedEffect(state.focusedCameraId, state.activeOverlay) {
     val curFocused = state.focusedCameraId
+    val now = System.currentTimeMillis()
     if (curFocused == null) {
-      showPtzPanel = false
+      hudState = FullscreenHudState.initial()
+    } else if (prevFocusedCameraId == null) {
+      hudState = FullscreenHudState.initial()
+      if (state.activeOverlay == MonitorOverlay.NONE) {
+        delay(40)
+        runCatching { fullscreenTileRequester.requestFocus() }
+      }
     } else if (prevFocusedCameraId != curFocused) {
       val cam = state.enabledCameras.firstOrNull { it.id == curFocused }
-      if (cam?.ptzSupported != true) showPtzPanel = false
+      var nextHud = hudState.onChannelSwitched(now)
+      if (cam?.ptzSupported != true && nextHud.isPtzOpen) {
+        nextHud = nextHud.onClosePtz(now)
+      }
+      hudState = nextHud
+      if (!nextHud.isControlsFocused && !nextHud.isPtzOpen && state.activeOverlay == MonitorOverlay.NONE) {
+        delay(40)
+        runCatching { fullscreenTileRequester.requestFocus() }
+      }
     }
-    if (prevFocusedCameraId == null && curFocused != null && state.activeOverlay == MonitorOverlay.NONE) {
-      delay(40)
-      runCatching { backToGridRequester.requestFocus() }
-    } else if (prevFocusedCameraId != null && curFocused == null) {
+    if (prevFocusedCameraId != null && curFocused == null) {
       pendingRestoreCameraId = prevFocusedCameraId
     }
     prevFocusedCameraId = curFocused
+  }
+
+  // Auto-hide fullscreen HUD (top info + bottom menu) after 3s idle (or 2.5s after channel switch)
+  LaunchedEffect(
+    state.focusedCameraId != null,
+    hudState.isControlsVisible,
+    hudState.isTopInfoVisible,
+    hudState.isControlsFocused,
+    hudState.isPtzFocused,
+    hudState.isPtzOpen,
+  ) {
+    if (
+      state.focusedCameraId != null &&
+        (hudState.isControlsVisible || hudState.isTopInfoVisible)
+    ) {
+      while (true) {
+        delay(200L)
+        val next = hudState.tick(System.currentTimeMillis())
+        if (next != hudState) {
+          hudState = next
+        }
+        if (!next.isControlsVisible && !next.isTopInfoVisible) break
+      }
+    }
+  }
+
+  // Ensure fullscreen video tile reclaims focus whenever controls hide
+  LaunchedEffect(hudState.isControlsVisible, state.focusedCameraId, state.activeOverlay) {
+    if (
+      state.focusedCameraId != null &&
+        !hudState.isControlsVisible &&
+        state.activeOverlay == MonitorOverlay.NONE
+    ) {
+      runCatching { fullscreenTileRequester.requestFocus() }
+    }
   }
 
   // Smoothly transfer focus when toggling top HUD bar visibility
@@ -173,7 +223,11 @@ fun MonitorHomeScreen(viewModel: MonitorViewModel) {
     if ((closedOverlay || closedQuickAdd) && state.activeOverlay == MonitorOverlay.NONE && !showQuickAddDialog) {
       delay(40)
       if (state.focusedCameraId != null) {
-        runCatching { backToGridRequester.requestFocus() }
+        if (hudState.isControlsVisible) {
+          runCatching { backToGridRequester.requestFocus() }
+        } else {
+          runCatching { fullscreenTileRequester.requestFocus() }
+        }
       } else if (state.enabledCameras.isNotEmpty()) {
         if (state.isHudVisible) {
           runCatching { hudPrimaryFocusRequester.requestFocus() }
@@ -205,17 +259,23 @@ fun MonitorHomeScreen(viewModel: MonitorViewModel) {
     viewModel.clearMessage()
   }
 
-  // Exit PTZ panel, fullscreen camera focus on Back press, or reveal HUD if hidden on TV remote
+  // Exit PTZ panel, exit fullscreen to grid on Back press, or reveal HUD if hidden on TV remote
   BackHandler(
     enabled =
       state.activeOverlay == MonitorOverlay.NONE &&
-        (showPtzPanel || state.focusedCameraId != null || (!state.isHudVisible && state.enabledCameras.isNotEmpty()))
+        (state.focusedCameraId != null || (!state.isHudVisible && state.enabledCameras.isNotEmpty()))
   ) {
-    if (showPtzPanel) {
-      showPtzPanel = false
-      runCatching { backToGridRequester.requestFocus() }
-    } else if (state.focusedCameraId != null) {
-      viewModel.setFocusedCamera(null)
+    if (state.focusedCameraId != null) {
+      val (nextHud, action) = hudState.onBackPressed(System.currentTimeMillis())
+      hudState = nextHud
+      when (action) {
+        FullscreenBackAction.CLOSE_PTZ -> {
+          runCatching { backToGridRequester.requestFocus() }
+        }
+        FullscreenBackAction.EXIT_FULLSCREEN -> {
+          viewModel.setFocusedCamera(null)
+        }
+      }
     } else if (!state.isHudVisible) {
       viewModel.setHudVisible(true)
     }
@@ -265,6 +325,8 @@ fun MonitorHomeScreen(viewModel: MonitorViewModel) {
                 Key.Menu, Key.Info -> {
                   if (state.focusedCameraId == null) {
                     viewModel.toggleHudVisibility()
+                  } else {
+                    hudState = hudState.onVideoOkPressed(System.currentTimeMillis())
                   }
                   true
                 }
@@ -298,7 +360,7 @@ fun MonitorHomeScreen(viewModel: MonitorViewModel) {
         )
       } else if (state.focusedCameraId != null) {
         val fullscreenCam = state.enabledCameras.firstOrNull { it.id == state.focusedCameraId }
-        // Fullscreen single-camera view with explicit bidirectional D-pad link to floating controls
+        // Fullscreen single-camera view: HUD/controls hidden by default, toggled by OK and auto-hidden in 3s
         Box(modifier = Modifier.fillMaxSize()) {
           CameraGridBoard(
             cameras = state.enabledCameras,
@@ -306,54 +368,98 @@ fun MonitorHomeScreen(viewModel: MonitorViewModel) {
             focusedCameraId = state.focusedCameraId,
             activeTileCameraId = state.activeTileCameraId,
             settings = state.settings,
-            onCameraClick = { viewModel.setFocusedCamera(null) },
+            onCameraClick = {
+              hudState = hudState.onVideoOkPressed(System.currentTimeMillis())
+            },
             onCameraFocusChanged = viewModel::onTileFocusChanged,
             onEmptySlotClick = { showQuickAddDialog = true },
             fullscreenTileFocusRequester = fullscreenTileRequester,
             fullscreenControlsFocusRequester = backToGridRequester,
-            onFullscreenStepCamera = viewModel::stepFocusedCamera,
+            showFullscreenOsd = hudState.isTopInfoVisible,
+            isFullscreenControlsVisible = hudState.isControlsVisible,
+            onFullscreenStepCamera = { delta ->
+              hudState = hudState.onChannelSwitched(System.currentTimeMillis())
+              viewModel.stepFocusedCamera(delta)
+            },
             modifier = Modifier.fillMaxSize(),
           )
 
           if (state.activeOverlay == MonitorOverlay.NONE) {
-            if (showPtzPanel && fullscreenCam != null && fullscreenCam.ptzSupported) {
-              LaunchedEffect(fullscreenCam.id, showPtzPanel) {
-                viewModel.loadPtzPresets(fullscreenCam)
-                delay(40)
-                runCatching { ptzUpButtonRequester.requestFocus() }
+            AnimatedVisibility(
+              visible = hudState.isPtzOpen && fullscreenCam != null && fullscreenCam.ptzSupported,
+              enter = fadeIn(),
+              exit = fadeOut(),
+              modifier =
+                Modifier.align(Alignment.CenterEnd)
+                  .windowInsetsPadding(WindowInsets.safeDrawing)
+                  .padding(16.dp),
+            ) {
+              if (fullscreenCam != null) {
+                LaunchedEffect(fullscreenCam.id, hudState.isPtzOpen) {
+                  if (hudState.isPtzOpen) {
+                    viewModel.loadPtzPresets(fullscreenCam)
+                    delay(40)
+                    runCatching { ptzUpButtonRequester.requestFocus() }
+                  }
+                }
+                FullscreenPtzPanel(
+                  camera = fullscreenCam,
+                  onvifState = onvifState,
+                  upButtonRequester = ptzUpButtonRequester,
+                  onFocusChanged = { hasFocus ->
+                    hudState = hudState.onPtzFocusChanged(hasFocus, System.currentTimeMillis())
+                  },
+                  onMove = { px, ty, zx ->
+                    hudState = hudState.onControlsInteraction(System.currentTimeMillis())
+                    viewModel.ptzStepMove(fullscreenCam, px, ty, zx)
+                  },
+                  onStop = {
+                    hudState = hudState.onControlsInteraction(System.currentTimeMillis())
+                    viewModel.ptzStopNow(fullscreenCam)
+                  },
+                  onGotoPreset = { preset ->
+                    hudState = hudState.onControlsInteraction(System.currentTimeMillis())
+                    viewModel.gotoPtzPreset(fullscreenCam, preset)
+                  },
+                  onClose = {
+                    hudState = hudState.onClosePtz(System.currentTimeMillis())
+                    runCatching { backToGridRequester.requestFocus() }
+                  },
+                )
               }
-              FullscreenPtzPanel(
-                camera = fullscreenCam,
-                onvifState = onvifState,
-                upButtonRequester = ptzUpButtonRequester,
-                onMove = { px, ty, zx -> viewModel.ptzStepMove(fullscreenCam, px, ty, zx) },
-                onStop = { viewModel.ptzStopNow(fullscreenCam) },
-                onGotoPreset = { preset -> viewModel.gotoPtzPreset(fullscreenCam, preset) },
-                onClose = {
-                  showPtzPanel = false
-                  runCatching { backToGridRequester.requestFocus() }
-                },
-                modifier =
-                  Modifier.align(Alignment.CenterEnd)
-                    .windowInsetsPadding(WindowInsets.safeDrawing)
-                    .padding(16.dp),
-              )
             }
 
-            FullscreenCameraControls(
-              ptzSupported = fullscreenCam?.ptzSupported == true,
-              isPtzOpen = showPtzPanel,
-              onTogglePtz = { showPtzPanel = !showPtzPanel },
-              onBackToGrid = { viewModel.setFocusedCamera(null) },
-              onPrevCamera = { viewModel.stepFocusedCamera(-1) },
-              onNextCamera = { viewModel.stepFocusedCamera(1) },
-              backButtonRequester = backToGridRequester,
-              upToVideoRequester = fullscreenTileRequester,
+            AnimatedVisibility(
+              visible = hudState.isControlsVisible,
+              enter = fadeIn(),
+              exit = fadeOut(),
               modifier =
                 Modifier.align(Alignment.BottomCenter)
                   .windowInsetsPadding(WindowInsets.safeDrawing)
                   .padding(16.dp),
-            )
+            ) {
+              FullscreenCameraControls(
+                ptzSupported = fullscreenCam?.ptzSupported == true,
+                isPtzOpen = hudState.isPtzOpen,
+                onControlsFocusChanged = { hasFocus ->
+                  hudState = hudState.onControlsFocusChanged(hasFocus, System.currentTimeMillis())
+                },
+                onTogglePtz = {
+                  hudState = hudState.onTogglePtz(System.currentTimeMillis())
+                },
+                onBackToGrid = { viewModel.setFocusedCamera(null) },
+                onPrevCamera = {
+                  hudState = hudState.onControlsInteraction(System.currentTimeMillis())
+                  viewModel.stepFocusedCamera(-1)
+                },
+                onNextCamera = {
+                  hudState = hudState.onControlsInteraction(System.currentTimeMillis())
+                  viewModel.stepFocusedCamera(1)
+                },
+                backButtonRequester = backToGridRequester,
+                upToVideoRequester = fullscreenTileRequester,
+              )
+            }
           }
         }
       } else {
@@ -712,6 +818,7 @@ private fun FullscreenPtzPanel(
   camera: CameraEntity,
   onvifState: OnvifUiState,
   upButtonRequester: FocusRequester,
+  onFocusChanged: (Boolean) -> Unit,
   onMove: (panX: Float, tiltY: Float, zoomX: Float) -> Unit,
   onStop: () -> Unit,
   onGotoPreset: (OnvifPreset) -> Unit,
@@ -721,7 +828,7 @@ private fun FullscreenPtzPanel(
   Surface(
     shape = RoundedCornerShape(16.dp),
     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
-    modifier = modifier.widthIn(max = 260.dp),
+    modifier = modifier.widthIn(max = 260.dp).onFocusChanged { onFocusChanged(it.hasFocus) },
   ) {
     Column(
       modifier = Modifier.padding(14.dp),
@@ -809,6 +916,7 @@ private fun FullscreenPtzPanel(
 private fun FullscreenCameraControls(
   ptzSupported: Boolean,
   isPtzOpen: Boolean,
+  onControlsFocusChanged: (Boolean) -> Unit,
   onTogglePtz: () -> Unit,
   onBackToGrid: () -> Unit,
   onPrevCamera: () -> Unit,
@@ -820,7 +928,7 @@ private fun FullscreenCameraControls(
   Surface(
     shape = RoundedCornerShape(14.dp),
     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-    modifier = modifier,
+    modifier = modifier.onFocusChanged { onControlsFocusChanged(it.hasFocus) },
   ) {
     Row(
       modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),

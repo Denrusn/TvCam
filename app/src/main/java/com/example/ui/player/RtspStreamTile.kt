@@ -6,6 +6,9 @@ import android.view.LayoutInflater
 import android.view.TextureView
 import android.view.ViewGroup
 import androidx.annotation.OptIn
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -285,6 +288,7 @@ fun RtspStreamTile(
     shape = RoundedCornerShape(if (isFullscreen) 0.dp else 8.dp),
     containerColor = Color.Black,
     focusedBorderWidth = 3.dp,
+    showBorder = !isFullscreen,
     onFocusStateChanged = { focused ->
       isTileFocused = focused
       onFocusChanged(focused)
@@ -373,12 +377,18 @@ fun RtspStreamTile(
         StreamStatus.LIVE -> Unit
       }
 
-      // Top OSD Bar (Always shown on focus or when OSD is enabled)
-      if (showOsd || focused) {
+      // Top OSD Bar: in fullscreen mode controlled strictly by showOsd (hidden by default);
+      // in grid mode shown when OSD is enabled or tile is focused.
+      val showTopBar = if (isFullscreen) showOsd else (showOsd || focused)
+      AnimatedVisibility(
+        visible = showTopBar,
+        enter = fadeIn(),
+        exit = fadeOut(),
+        modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth(),
+      ) {
         Row(
           modifier =
-            Modifier.align(Alignment.TopCenter)
-              .fillMaxWidth()
+            Modifier.fillMaxWidth()
               .padding(if (compactMode) 4.dp else 8.dp),
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically,
@@ -448,21 +458,15 @@ fun RtspStreamTile(
         }
       }
 
-      // Focus prompt for TV D-pad users
-      if (isTileFocused && !compactMode) {
+      // Focus prompt for TV D-pad users (only shown in multi-grid mode, hidden in fullscreen for clean viewing)
+      if (isTileFocused && !compactMode && !isFullscreen) {
         Text(
-          text =
-            if (isFullscreen) "按确认键返回多宫格 · 按下键选择下方操作 · 左右键切镜头"
-            else "按确认键全屏聚焦",
+          text = "按确认键全屏聚焦",
           fontSize = 11.sp,
           color = MaterialTheme.colorScheme.primary,
           modifier =
-            Modifier.align(if (isFullscreen) Alignment.TopCenter else Alignment.BottomEnd)
-              .padding(
-                top = if (isFullscreen) 46.dp else 0.dp,
-                end = if (isFullscreen) 0.dp else 8.dp,
-                bottom = if (isFullscreen) 0.dp else 8.dp,
-              )
+            Modifier.align(Alignment.BottomEnd)
+              .padding(end = 8.dp, bottom = 8.dp)
               .clip(RoundedCornerShape(6.dp))
               .background(Color.Black.copy(alpha = 0.8f))
               .padding(horizontal = 8.dp, vertical = 3.dp),

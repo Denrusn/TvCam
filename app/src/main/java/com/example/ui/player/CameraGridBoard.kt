@@ -39,6 +39,8 @@ fun CameraGridBoard(
   modifier: Modifier = Modifier,
   fullscreenTileFocusRequester: FocusRequester? = null,
   fullscreenControlsFocusRequester: FocusRequester? = null,
+  showFullscreenOsd: Boolean = false,
+  isFullscreenControlsVisible: Boolean = false,
   onFullscreenStepCamera: ((Int) -> Unit)? = null,
   topRowUpFocusRequester: FocusRequester? = null,
   restoreFocusCameraId: Long? = null,
@@ -52,7 +54,7 @@ fun CameraGridBoard(
     if (fullscreenTileFocusRequester != null) {
       tileModifier = tileModifier.focusRequester(fullscreenTileFocusRequester)
     }
-    if (fullscreenControlsFocusRequester != null) {
+    if (isFullscreenControlsVisible && fullscreenControlsFocusRequester != null) {
       tileModifier =
         tileModifier.focusProperties {
           down = fullscreenControlsFocusRequester
@@ -86,7 +88,7 @@ fun CameraGridBoard(
       scaleMode = settings.scaleMode,
       autoReconnect = settings.autoReconnect,
       reconnectDelaySec = settings.reconnectDelaySec,
-      showOsd = settings.showOsdOverlay,
+      showOsd = showFullscreenOsd,
       compactMode = false,
       isFullscreen = true,
       onClick = { onCameraClick(fullscreenCamera) },
