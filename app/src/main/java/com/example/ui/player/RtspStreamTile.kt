@@ -1,7 +1,9 @@
 package com.example.ui.player
 
+import android.graphics.Bitmap
 import android.net.Uri
 import android.view.LayoutInflater
+import android.view.TextureView
 import android.view.ViewGroup
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
@@ -61,16 +63,18 @@ import androidx.media3.ui.PlayerView
 import com.example.R
 import com.example.data.local.CameraEntity
 import com.example.model.ScaleMode
+import com.example.model.StreamStatus
+import com.example.network.StreamFrameHub
+import com.example.network.StreamFrameSource
+import com.example.network.StreamRuntimeInfo
 import com.example.ui.components.TvFocusableSurface
 import com.example.ui.theme.AmberWarn
 import com.example.ui.theme.CrimsonError
 import com.example.ui.theme.EmeraldLive
 import kotlinx.coroutines.delay
 
-enum class StreamStatus {
-  CONNECTING,
-  LIVE,
-  ERROR,
+private class PlayerViewRef {
+  var view: PlayerView? = null
 }
 
 @OptIn(UnstableApi::class)
@@ -101,10 +105,17 @@ fun RtspStreamTile(
   var resolutionLabel by remember(camera.id, camera.rtspUrl, camera.useTcp) {
     mutableStateOf<String?>(null)
   }
+  var videoWidth by remember(camera.id, camera.rtspUrl, camera.useTcp) {
+    mutableIntStateOf(0)
+  }
+  var videoHeight by remember(camera.id, camera.rtspUrl, camera.useTcp) {
+    mutableIntStateOf(0)
+  }
   var retryNonce by remember(camera.id, camera.rtspUrl, camera.useTcp) {
     mutableIntStateOf(0)
   }
   var isTileFocused by remember { mutableStateOf(false) }
+  val playerViewRef = remember(camera.id, camera.rtspUrl, camera.useTcp) { PlayerViewRef() }
 
   val player =
     remember(camera.id, camera.rtspUrl, camera.useTcp) {
@@ -188,6 +199,8 @@ fun RtspStreamTile(
 
         override fun onVideoSizeChanged(videoSize: VideoSize) {
           if (videoSize.width > 0 && videoSize.height > 0) {
+            videoWidth = videoSize.width
+            videoHeight = videoSize.height
             resolutionLabel = "${videoSize.width}×${videoSize.height}"
           }
         }
@@ -218,11 +231,51 @@ fun RtspStreamTile(
     }
     lifecycleOwner.lifecycle.addObserver(lifecycleObserver)
 
+    val sourceId = "fg_${camera.id}_${System.identityHashCode(player)}"
+    StreamFrameHub.registerSource(
+      camera.id,
+      object : StreamFrameSource {
+        override val sourceId: String = sourceId
+        override val isForeground: Boolean = true
+
+        override fun captureBitmap(maxWidth: Int): Bitmap? {
+          val pv = playerViewRef.view ?: return null
+          val tv = pv.videoSurfaceView as? TextureView ?: return null
+          if (!tv.isAttachedToWindow || !tv.isAvailable || tv.width <= 0 || tv.height <= 0) {
+            return null
+          }
+          val srcW = if (videoWidth > 0) videoWidth else tv.width
+          val srcH = if (videoHeight > 0) videoHeight else tv.height
+          val targetW = maxWidth.coerceIn(160, 1280)
+          val targetH = ((targetW.toFloat() * srcH) / srcW).toInt().coerceIn(90, 720)
+          return runCatching { tv.getBitmap(targetW, targetH) }.getOrNull()
+        }
+      },
+    )
+
     onDispose {
+      StreamFrameHub.unregisterSource(camera.id, sourceId)
+      playerViewRef.view = null
       lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
       player.removeListener(listener)
       player.release()
     }
+  }
+
+  LaunchedEffect(player, camera.id, status, errorText, resolutionLabel, videoWidth, videoHeight) {
+    val sourceId = "fg_${camera.id}_${System.identityHashCode(player)}"
+    StreamFrameHub.updateRuntimeInfo(
+      cameraId = camera.id,
+      sourceId = sourceId,
+      info =
+        StreamRuntimeInfo(
+          status = status,
+          errorText = errorText,
+          resolutionLabel = resolutionLabel,
+          videoWidth = videoWidth,
+          videoHeight = videoHeight,
+        ),
+    )
   }
 
   TvFocusableSurface(
@@ -249,9 +302,11 @@ fun RtspStreamTile(
           view.resizeMode =
             if (scaleMode == ScaleMode.FILL) AspectRatioFrameLayout.RESIZE_MODE_ZOOM
             else AspectRatioFrameLayout.RESIZE_MODE_FIT
+          playerViewRef.view = view
           view
         },
         update = { view ->
+          playerViewRef.view = view
           if (view.player !== player) view.player = player
           view.resizeMode =
             if (scaleMode == ScaleMode.FILL) AspectRatioFrameLayout.RESIZE_MODE_ZOOM

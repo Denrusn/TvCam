@@ -91,3 +91,9 @@ enum class ScaleMode(val code: String, val label: String) {
       entries.firstOrNull { it.code.equals(code?.trim(), ignoreCase = true) } ?: FIT
   }
 }
+
+enum class StreamStatus(val code: Int) {
+  CONNECTING(0),
+  LIVE(1),
+  ERROR(2),
+}

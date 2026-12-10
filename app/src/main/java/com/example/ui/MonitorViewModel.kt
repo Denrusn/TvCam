@@ -71,6 +71,10 @@ class MonitorViewModel(application: Application) : AndroidViewModel(application)
     object : LanServerDelegate {
       override fun getCurrentSettings(): MonitorSettings = latestSettings.value
 
+      override fun getCurrentPage(): Int = uiState.value.currentPage
+
+      override fun getFocusedCameraId(): Long? = uiState.value.focusedCameraId
+
       override suspend fun updateGridMode(mode: GridLayoutMode) {
         setGridMode(mode)
       }

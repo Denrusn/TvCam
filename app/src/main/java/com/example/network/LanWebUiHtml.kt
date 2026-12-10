@@ -9,13 +9,13 @@ object LanWebUiHtml {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>局域网监控 · 电视摄像头配置</title>
+  <title>局域网监控 · 实时监控与电视配置</title>
   <style>
     :root {
-      --bg: #0b0f17;
-      --surface: #131924;
-      --surface2: #1a2232;
-      --border: #273247;
+      --bg: #0a0d12;
+      --surface: #121720;
+      --surface2: #1a2230;
+      --border: #283448;
       --primary: #38bdf8;
       --primary-dark: #0284c7;
       --success: #10b981;
@@ -37,15 +37,16 @@ object LanWebUiHtml {
     header {
       position: sticky;
       top: 0;
-      z-index: 20;
-      background: rgba(11, 15, 23, 0.92);
+      z-index: 30;
+      background: rgba(10, 13, 18, 0.94);
       backdrop-filter: blur(10px);
       border-bottom: 1px solid var(--border);
-      padding: 14px 16px;
+      padding: 12px 16px;
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 10px;
+      flex-wrap: wrap;
     }
     .brand { display: flex; align-items: center; gap: 10px; }
     .dot {
@@ -54,9 +55,18 @@ object LanWebUiHtml {
       box-shadow: 0 0 8px var(--success);
       flex-shrink: 0;
     }
+    .dot.paused { background: var(--warn); box-shadow: 0 0 8px var(--warn); }
     .brand h1 { font-size: 17px; margin: 0; font-weight: 700; }
     .brand small { display: block; font-size: 12px; color: var(--muted); }
-    .container { max-width: 760px; margin: 0 auto; padding: 14px; display: flex; flex-direction: column; gap: 14px; }
+    .header-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .container {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
     .card {
       background: var(--surface);
       border: 1px solid var(--border);
@@ -71,6 +81,7 @@ object LanWebUiHtml {
       align-items: center;
       justify-content: space-between;
       gap: 8px;
+      flex-wrap: wrap;
     }
     .badge {
       font-size: 12px;
@@ -80,10 +91,12 @@ object LanWebUiHtml {
       color: var(--primary);
       font-weight: 600;
     }
+    .badge-live { background: rgba(16, 185, 129, 0.16); color: var(--success); }
+    .badge-warn { background: rgba(245, 158, 11, 0.16); color: var(--warn); }
     label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 5px; }
     input[type="text"], input[type="password"], textarea, select {
       width: 100%;
-      padding: 11px 12px;
+      padding: 10px 12px;
       border-radius: 10px;
       border: 1px solid var(--border);
       background: var(--surface2);
@@ -115,36 +128,229 @@ object LanWebUiHtml {
       align-items: center;
       justify-content: center;
       gap: 6px;
-      transition: opacity 0.15s;
+      transition: opacity 0.15s, border-color 0.15s;
     }
     .btn:active { opacity: 0.8; }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
     .btn-primary { background: var(--primary); color: #06131f; width: 100%; }
     .btn-sm { padding: 6px 10px; font-size: 12px; border-radius: 8px; }
     .btn-ghost { background: var(--surface2); color: var(--text); border: 1px solid var(--border); }
+    .btn-active { background: rgba(56,189,248,0.18); color: var(--primary); border: 1px solid var(--primary); }
     .btn-danger { background: rgba(239,68,68,0.16); color: #fca5a5; border: 1px solid rgba(239,68,68,0.35); }
-    .grid-btns {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
+
+    /* Live Monitor Wall */
+    .wall-card { padding: 12px; }
+    .wall-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
       gap: 8px;
-      margin-bottom: 12px;
+      margin-bottom: 10px;
     }
-    @media (max-width: 440px) { .grid-btns { grid-template-columns: repeat(3, 1fr); } }
+    .wall-group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
     .grid-btn {
-      padding: 10px 6px;
-      border-radius: 10px;
+      padding: 6px 10px;
+      border-radius: 8px;
       border: 1px solid var(--border);
       background: var(--surface2);
       color: var(--text);
-      font-size: 13px;
+      font-size: 12px;
       font-weight: 600;
       cursor: pointer;
-      text-align: center;
     }
     .grid-btn.active {
-      background: rgba(56, 189, 248, 0.18);
+      background: rgba(56, 189, 248, 0.2);
       border-color: var(--primary);
       color: var(--primary);
     }
+
+    .wall-stage {
+      position: relative;
+      width: 100%;
+      background: #05070b;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 4px;
+      overflow: hidden;
+    }
+    .wall-stage.browser-fullscreen {
+      border-radius: 0;
+      border: none;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      padding: 6px;
+    }
+    .wall-grid {
+      display: grid;
+      gap: 4px;
+      width: 100%;
+    }
+    .wall-stage.browser-fullscreen .wall-grid {
+      flex: 1;
+      height: 100%;
+    }
+    .wall-grid.mode-1 { grid-template-columns: 1fr; }
+    .wall-grid.mode-2 { grid-template-columns: repeat(2, 1fr); }
+    .wall-grid.mode-4 { grid-template-columns: repeat(2, 1fr); }
+    .wall-grid.mode-6 { grid-template-columns: repeat(3, 1fr); }
+    .wall-grid.mode-9 { grid-template-columns: repeat(3, 1fr); }
+    .wall-grid.mode-16 { grid-template-columns: repeat(4, 1fr); }
+    .wall-grid.mode-1plus5 {
+      grid-template-columns: repeat(3, 1fr);
+      grid-template-rows: repeat(3, 1fr);
+    }
+    .wall-grid.mode-1plus5 .tile-hero {
+      grid-column: 1 / 3;
+      grid-row: 1 / 3;
+      aspect-ratio: auto !important;
+      height: 100%;
+    }
+    @media (max-width: 600px) {
+      .wall-grid.mode-6 { grid-template-columns: repeat(2, 1fr); }
+      .wall-grid.mode-16 { grid-template-columns: repeat(2, 1fr); }
+    }
+
+    .stream-tile {
+      position: relative;
+      background: #000;
+      border: 1.5px solid #222d3f;
+      border-radius: 8px;
+      overflow: hidden;
+      aspect-ratio: 16 / 9;
+      cursor: pointer;
+      user-select: none;
+      transition: border-color 0.15s;
+    }
+    .stream-tile:hover { border-color: var(--primary); }
+    .stream-tile.focused-tile { border-color: var(--primary); border-width: 2px; }
+    .wall-stage.browser-fullscreen .stream-tile { aspect-ratio: auto; min-height: 0; }
+    .stream-tile.empty-tile {
+      background: rgba(18, 23, 32, 0.72);
+      border-style: dashed;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      color: var(--muted);
+      font-size: 12px;
+      gap: 4px;
+    }
+    .tile-canvas, .tile-img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    .osd-bar {
+      position: absolute;
+      top: 6px;
+      left: 6px;
+      right: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      pointer-events: none;
+      z-index: 4;
+    }
+    .osd-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      background: rgba(0, 0, 0, 0.7);
+      color: #fff;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 7px;
+      border-radius: 6px;
+      max-width: 68%;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .osd-meta {
+      background: rgba(0, 0, 0, 0.7);
+      color: #cbd5e1;
+      font-size: 10px;
+      padding: 3px 6px;
+      border-radius: 6px;
+      white-space: nowrap;
+    }
+    .status-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+    .status-dot.live { background: var(--success); }
+    .status-dot.connecting { background: var(--warn); }
+    .status-dot.error { background: var(--danger); }
+
+    .tile-overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      pointer-events: none;
+      z-index: 3;
+      padding: 8px;
+      text-align: center;
+    }
+    .spinner {
+      width: 24px;
+      height: 24px;
+      border: 2.5px solid rgba(56, 189, 248, 0.25);
+      border-top-color: var(--primary);
+      border-radius: 50%;
+      animation: spin 0.9s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .error-box {
+      background: rgba(0, 0, 0, 0.78);
+      border: 1px solid rgba(239, 68, 68, 0.45);
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 11px;
+      color: #fecaca;
+      max-width: 90%;
+    }
+    .tile-hint {
+      position: absolute;
+      bottom: 6px;
+      right: 6px;
+      background: rgba(0, 0, 0, 0.76);
+      color: var(--primary);
+      font-size: 10px;
+      padding: 2px 7px;
+      border-radius: 5px;
+      opacity: 0;
+      transition: opacity 0.15s;
+      pointer-events: none;
+      z-index: 4;
+    }
+    .stream-tile:hover .tile-hint { opacity: 1; }
+
+    .fullscreen-controls {
+      margin-top: 8px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 12px;
+    }
+
+    .two-col {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+    @media (max-width: 820px) { .two-col { grid-template-columns: 1fr; } }
+
     .control-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
     .cam-list { display: flex; flex-direction: column; gap: 10px; }
     .cam-item {
@@ -199,7 +405,7 @@ object LanWebUiHtml {
       box-shadow: 0 8px 24px rgba(0,0,0,0.45);
     }
     .modal-backdrop {
-      position: fixed; inset: 0; background: rgba(0,0,0,0.7);
+      position: fixed; inset: 0; background: rgba(0,0,0,0.72);
       display: none; align-items: center; justify-content: center; padding: 16px; z-index: 90;
     }
     .modal-backdrop.open { display: flex; }
@@ -213,76 +419,122 @@ object LanWebUiHtml {
 <body>
   <header>
     <div class="brand">
-      <div class="dot"></div>
+      <div id="headerDot" class="dot"></div>
       <div>
         <h1>局域网电视监控台</h1>
         <small id="serverSubtitle">正在同步电视状态...</small>
       </div>
     </div>
-    <button class="btn btn-sm btn-ghost" onclick="loadState()">刷新</button>
+    <div class="header-actions">
+      <span class="badge badge-live" id="liveFpsBadge">预览连接中</span>
+      <button class="btn btn-sm btn-ghost" id="togglePlayBtn" onclick="togglePreview()">暂停画面</button>
+      <button class="btn btn-sm btn-ghost" onclick="loadState()">刷新</button>
+    </div>
   </header>
 
   <div class="container">
-    <!-- TV Remote Control -->
-    <div class="card">
-      <div class="card-title">
-        <span>电视画面与宫格遥控</span>
-        <span class="badge" id="currentGridBadge">4宫格</span>
+    <!-- Live Multi-Grid Monitor Wall -->
+    <div class="card wall-card" id="monitorWallCard">
+      <div class="wall-toolbar">
+        <div class="wall-group" id="gridButtons"></div>
+        <div class="wall-group">
+          <button class="btn btn-sm btn-active" id="syncTvBtn" onclick="toggleSyncTv()" title="开启后切换宫格或翻页会同步遥控电视">同步电视: 开</button>
+          <button class="btn btn-sm btn-ghost" id="qualityBtn" onclick="toggleQuality()">画质: 标准</button>
+          <button class="btn btn-sm btn-ghost" onclick="toggleBrowserFullscreen()">网页全屏</button>
+        </div>
       </div>
-      <div class="grid-btns" id="gridButtons"></div>
-      <div class="control-bar">
-        <button class="btn btn-sm btn-ghost" onclick="sendControl({ pageDelta: -1 })">◀ 上一页</button>
-        <button class="btn btn-sm btn-ghost" onclick="sendControl({ pageDelta: 1 })">下一页 ▶</button>
-        <button class="btn btn-sm btn-ghost" onclick="sendControl({ focusedCameraId: -1 })">退出单屏聚焦</button>
-        <select id="audioModeSelect" style="width:auto; padding:6px 10px; font-size:12px;" onchange="updateSettings({ audioMode: this.value })">
-          <option value="mute">声音: 全部静音</option>
-          <option value="focused">声音: 仅聚焦窗口</option>
-          <option value="all">声音: 全部开启</option>
-        </select>
+
+      <div class="wall-toolbar" style="margin-bottom:8px;">
+        <div class="wall-group">
+          <button class="btn btn-sm btn-ghost" onclick="changeWebPage(-1)">◀ 上一页</button>
+          <span class="badge" id="pageBadge">1 / 1</span>
+          <button class="btn btn-sm btn-ghost" onclick="changeWebPage(1)">下一页 ▶</button>
+        </div>
+        <div class="wall-group">
+          <select id="scaleModeSelect" style="width:auto; padding:5px 8px; font-size:12px;" onchange="updateSettings({ scaleMode: this.value })">
+            <option value="fit">画面: 完整适应</option>
+            <option value="fill">画面: 铺满裁剪</option>
+          </select>
+          <select id="audioModeSelect" style="width:auto; padding:5px 8px; font-size:12px;" onchange="updateSettings({ audioMode: this.value })">
+            <option value="mute">电视声音: 静音</option>
+            <option value="focused">电视声音: 仅聚焦</option>
+            <option value="all">电视声音: 全部开启</option>
+          </select>
+          <button class="btn btn-sm btn-ghost" id="osdToggleBtn" onclick="toggleOsdSetting()">OSD角标</button>
+        </div>
+      </div>
+
+      <div class="wall-stage" id="wallStage">
+        <div class="wall-grid mode-4" id="wallGrid"></div>
+      </div>
+
+      <div class="fullscreen-controls" id="webFullscreenControls" style="display:none;">
+        <button class="btn btn-sm btn-active" onclick="setWebFocusedCamera(null)">← 返回多宫格</button>
+        <button class="btn btn-sm btn-ghost" onclick="stepWebFocusedCamera(-1)">◀ 上一路</button>
+        <button class="btn btn-sm btn-ghost" onclick="stepWebFocusedCamera(1)">下一路 ▶</button>
+        <button class="btn btn-sm btn-ghost" onclick="syncFocusedToTv()">同步电视聚焦此路</button>
       </div>
     </div>
 
-    <!-- Add Camera -->
-    <div class="card">
-      <div class="card-title">
-        <span>添加摄像头</span>
-        <span class="badge">实时同步电视</span>
+    <div class="two-col">
+      <!-- Add Camera -->
+      <div class="card" id="addCameraCard">
+        <div class="card-title">
+          <span>添加摄像头</span>
+          <span class="badge">实时同步电视</span>
+        </div>
+        <div class="form-row">
+          <label>常用品牌 RTSP 格式快捷模板（点击填入，请修改 IP 与账号密码）</label>
+          <div class="preset-row">
+            <button class="chip" type="button" onclick="applyPreset('海康威视', 'rtsp://admin:123456@192.168.1.64:554/h264/ch1/main/av_stream')">海康主码流</button>
+            <button class="chip" type="button" onclick="applyPreset('海康子码流', 'rtsp://admin:123456@192.168.1.64:554/h264/ch1/sub/av_stream')">海康子码流</button>
+            <button class="chip" type="button" onclick="applyPreset('大华/乐橙', 'rtsp://admin:admin123@192.168.1.108:554/cam/realmonitor?channel=1&subtype=1')">大华摄像头</button>
+            <button class="chip" type="button" onclick="applyPreset('TP-Link', 'rtsp://admin:123456@192.168.1.100:554/stream2')">TP-Link</button>
+            <button class="chip" type="button" onclick="applyPreset('宇视', 'rtsp://admin:123456@192.168.1.120:554/video1')">宇视</button>
+          </div>
+        </div>
+        <div class="form-row">
+          <label for="addName">摄像头名称</label>
+          <input id="addName" type="text" placeholder="例如：大门入口、客厅、车库" />
+        </div>
+        <div class="form-row">
+          <label for="addUrl">RTSP 流地址</label>
+          <input id="addUrl" type="text" placeholder="rtsp://用户名:密码@192.168.1.x:554/..." />
+        </div>
+        <div class="row-2 form-row">
+          <div>
+            <label for="addTcp">传输协议</label>
+            <select id="addTcp">
+              <option value="true">TCP (推荐，抗丢包)</option>
+              <option value="false">UDP (超低延迟)</option>
+            </select>
+          </div>
+          <div>
+            <label for="addEnabled">默认状态</label>
+            <select id="addEnabled">
+              <option value="true">启用显示</option>
+              <option value="false">暂不显示</option>
+            </select>
+          </div>
+        </div>
+        <button class="btn btn-primary" type="button" onclick="addCamera()">添加并同步到电视</button>
       </div>
-      <div class="form-row">
-        <label>常用品牌 RTSP 格式快捷模板（点击填入，请修改 IP 与账号密码）</label>
-        <div class="preset-row">
-          <button class="chip" type="button" onclick="applyPreset('海康威视', 'rtsp://admin:123456@192.168.1.64:554/h264/ch1/main/av_stream')">海康主码流</button>
-          <button class="chip" type="button" onclick="applyPreset('海康子码流', 'rtsp://admin:123456@192.168.1.64:554/h264/ch1/sub/av_stream')">海康子码流</button>
-          <button class="chip" type="button" onclick="applyPreset('大华/乐橙', 'rtsp://admin:admin123@192.168.1.108:554/cam/realmonitor?channel=1&subtype=1')">大华摄像头</button>
-          <button class="chip" type="button" onclick="applyPreset('TP-Link', 'rtsp://admin:123456@192.168.1.100:554/stream2')">TP-Link</button>
-          <button class="chip" type="button" onclick="applyPreset('宇视', 'rtsp://admin:123456@192.168.1.120:554/video1')">宇视</button>
+
+      <!-- Batch Import/Export -->
+      <div class="card">
+        <div class="card-title">
+          <span>批量导入 / 导出</span>
+          <button class="btn btn-sm btn-ghost" type="button" onclick="exportCameras()">导出 JSON</button>
+        </div>
+        <div class="form-row">
+          <label for="batchInput">每行一个（格式：名称,rtsp://地址）或粘贴导出的 JSON 数组</label>
+          <textarea id="batchInput" rows="7" placeholder="大门口,rtsp://admin:123456@192.168.1.64:554/h264/ch1/sub/av_stream&#10;客厅,rtsp://admin:123456@192.168.1.65:554/stream2"></textarea>
+        </div>
+        <div class="row-2">
+          <button class="btn btn-ghost" type="button" onclick="batchImport(false)">追加导入</button>
+          <button class="btn btn-danger" type="button" onclick="batchImport(true)">覆盖导入</button>
         </div>
       </div>
-      <div class="form-row">
-        <label for="addName">摄像头名称</label>
-        <input id="addName" type="text" placeholder="例如：大门入口、客厅、车库" />
-      </div>
-      <div class="form-row">
-        <label for="addUrl">RTSP 流地址</label>
-        <input id="addUrl" type="text" placeholder="rtsp://用户名:密码@192.168.1.x:554/..." />
-      </div>
-      <div class="row-2 form-row">
-        <div>
-          <label for="addTcp">传输协议</label>
-          <select id="addTcp">
-            <option value="true">TCP (推荐，抗丢包)</option>
-            <option value="false">UDP (超低延迟)</option>
-          </select>
-        </div>
-        <div>
-          <label for="addEnabled">默认状态</label>
-          <select id="addEnabled">
-            <option value="true">启用显示</option>
-            <option value="false">暂不显示</option>
-          </select>
-        </div>
-      </div>
-      <button class="btn btn-primary" type="button" onclick="addCamera()">添加并同步到电视</button>
     </div>
 
     <!-- Camera List & Sort -->
@@ -292,22 +544,6 @@ object LanWebUiHtml {
         <span style="font-size:12px; color:var(--muted);">按顺序填入电视宫格</span>
       </div>
       <div id="cameraList" class="cam-list"></div>
-    </div>
-
-    <!-- Batch Import/Export -->
-    <div class="card">
-      <div class="card-title">
-        <span>批量导入 / 导出</span>
-        <button class="btn btn-sm btn-ghost" type="button" onclick="exportCameras()">导出 JSON</button>
-      </div>
-      <div class="form-row">
-        <label for="batchInput">每行一个（格式：名称,rtsp://地址）或粘贴导出的 JSON 数组</label>
-        <textarea id="batchInput" rows="4" placeholder="大门口,rtsp://admin:123456@192.168.1.64:554/h264/ch1/sub/av_stream&#10;客厅,rtsp://admin:123456@192.168.1.65:554/stream2"></textarea>
-      </div>
-      <div class="row-2">
-        <button class="btn btn-ghost" type="button" onclick="batchImport(false)">追加导入</button>
-        <button class="btn btn-danger" type="button" onclick="batchImport(true)">覆盖导入</button>
-      </div>
     </div>
   </div>
 
@@ -363,16 +599,29 @@ object LanWebUiHtml {
 
   <script>
     const GRIDS = [
-      { code: '1', label: '1宫格' },
-      { code: '2', label: '2分屏' },
-      { code: '4', label: '4宫格' },
-      { code: '1+5', label: '1+5屏' },
-      { code: '6', label: '6宫格' },
-      { code: '9', label: '9宫格' },
-      { code: '16', label: '16宫格' }
+      { code: '1', label: '1宫格', slots: 1, cls: 'mode-1' },
+      { code: '2', label: '2分屏', slots: 2, cls: 'mode-2' },
+      { code: '4', label: '4宫格', slots: 4, cls: 'mode-4' },
+      { code: '1+5', label: '1+5屏', slots: 6, cls: 'mode-1plus5' },
+      { code: '6', label: '6宫格', slots: 6, cls: 'mode-6' },
+      { code: '9', label: '9宫格', slots: 9, cls: 'mode-9' },
+      { code: '16', label: '16宫格', slots: 16, cls: 'mode-16' }
     ];
-    let state = { cameras: [], settings: {} };
+
+    let state = { cameras: [], settings: {}, serverInfo: {} };
     let accessPin = localStorage.getItem('tv_monitor_pin') || '';
+    let syncWithTv = true;
+    let webGridMode = null;
+    let webPage = 0;
+    let webFocusedId = null;
+    let previewEnabled = true;
+    let highQuality = false;
+    let streamLoopToken = 0;
+    let activeAbort = null;
+    let hasFirstFrame = {};
+    let liveStatusMap = {};
+    let fpsTimestamps = [];
+    const textDecoder = new TextDecoder('utf-8');
 
     function showToast(msg) {
       const el = document.getElementById('toast');
@@ -408,9 +657,45 @@ object LanWebUiHtml {
       document.getElementById('addUrl').value = url;
     }
 
+    function getEnabledCameras() {
+      return (state.cameras || []).filter(c => c.enabled);
+    }
+
+    function getActiveGridInfo() {
+      const code = webGridMode || (state.settings && state.settings.gridMode) || '4';
+      return GRIDS.find(g => g.code === code) || GRIDS[2];
+    }
+
+    function getVisibleCameras() {
+      const enabled = getEnabledCameras();
+      if (webFocusedId != null) {
+        const cam = enabled.find(c => c.id === webFocusedId);
+        if (cam) return [cam];
+      }
+      const grid = getActiveGridInfo();
+      const totalPages = Math.max(1, Math.ceil(enabled.length / grid.slots));
+      if (webPage >= totalPages) webPage = totalPages - 1;
+      if (webPage < 0) webPage = 0;
+      const start = webPage * grid.slots;
+      return enabled.slice(start, start + grid.slots);
+    }
+
     async function loadState() {
       try {
         state = await apiFetch('/api/state');
+        (state.cameras || []).forEach(c => {
+          liveStatusMap[c.id] = {
+            status: c.liveStatus || 0,
+            error: c.liveError || '',
+            resolution: c.resolutionLabel || ''
+          };
+        });
+        if (syncWithTv && state.serverInfo) {
+          webGridMode = (state.settings && state.settings.gridMode) || '4';
+          webPage = state.serverInfo.currentPage || 0;
+          const tvFocus = state.serverInfo.focusedCameraId;
+          webFocusedId = tvFocus && tvFocus > 0 ? tvFocus : null;
+        }
         render();
       } catch (e) {
         if (e.message !== '需要访问密码') showToast(e.message);
@@ -419,28 +704,205 @@ object LanWebUiHtml {
 
     function render() {
       const cams = state.cameras || [];
+      const enabledCams = getEnabledCameras();
       const settings = state.settings || {};
       const info = state.serverInfo || {};
       document.getElementById('serverSubtitle').textContent =
-        (info.deviceName || 'Android TV') + ' · 共 ' + cams.length + ' 路摄像头';
+        (info.deviceName || 'Android TV') + ' · 已启用 ' + enabledCams.length + '/' + cams.length + ' 路';
       document.getElementById('camCount').textContent = String(cams.length);
 
-      const currentGrid = settings.gridMode || '4';
-      const gridInfo = GRIDS.find(g => g.code === currentGrid);
-      document.getElementById('currentGridBadge').textContent = gridInfo ? gridInfo.label : currentGrid;
+      const grid = getActiveGridInfo();
+      const totalPages = Math.max(1, Math.ceil(enabledCams.length / grid.slots));
+      if (webPage >= totalPages) webPage = totalPages - 1;
+      if (webPage < 0) webPage = 0;
+      document.getElementById('pageBadge').textContent = (webPage + 1) + ' / ' + totalPages;
+
+      document.getElementById('scaleModeSelect').value = settings.scaleMode || 'fit';
       document.getElementById('audioModeSelect').value = settings.audioMode || 'mute';
+      const osdBtn = document.getElementById('osdToggleBtn');
+      const showOsd = settings.showOsdOverlay !== false;
+      osdBtn.className = 'btn btn-sm ' + (showOsd ? 'btn-active' : 'btn-ghost');
+      osdBtn.textContent = showOsd ? 'OSD角标: 开' : 'OSD角标: 关';
 
       const gridContainer = document.getElementById('gridButtons');
       gridContainer.replaceChildren();
       GRIDS.forEach(g => {
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = 'grid-btn' + (g.code === currentGrid ? ' active' : '');
+        btn.className = 'grid-btn' + (g.code === grid.code && webFocusedId == null ? ' active' : '');
         btn.textContent = g.label;
-        btn.onclick = () => updateSettings({ gridMode: g.code });
+        btn.onclick = () => selectGridMode(g.code);
         gridContainer.appendChild(btn);
       });
 
+      renderWallGrid();
+      renderCameraList();
+      restartLiveLoop();
+    }
+
+    function renderWallGrid() {
+      const enabledCams = getEnabledCameras();
+      const settings = state.settings || {};
+      const showOsd = settings.showOsdOverlay !== false;
+      const scaleFit = (settings.scaleMode || 'fit') === 'fit';
+      const wallGrid = document.getElementById('wallGrid');
+      const fsBar = document.getElementById('webFullscreenControls');
+      wallGrid.replaceChildren();
+
+      const focusedCam = webFocusedId != null ? enabledCams.find(c => c.id === webFocusedId) : null;
+      if (focusedCam) {
+        wallGrid.className = 'wall-grid mode-1';
+        fsBar.style.display = 'flex';
+        const globalIdx = enabledCams.findIndex(c => c.id === focusedCam.id);
+        wallGrid.appendChild(createStreamTile(focusedCam, globalIdx + 1, false, showOsd, scaleFit, true));
+        return;
+      }
+
+      fsBar.style.display = 'none';
+      const grid = getActiveGridInfo();
+      wallGrid.className = 'wall-grid ' + grid.cls;
+      const start = webPage * grid.slots;
+      const isCompact = grid.code === '9' || grid.code === '16';
+
+      for (let i = 0; i < grid.slots; i++) {
+        const cam = enabledCams[start + i];
+        const slotNum = start + i + 1;
+        if (cam) {
+          const tile = createStreamTile(cam, slotNum, isCompact && !(grid.code === '1+5' && i === 0), showOsd, scaleFit, false);
+          if (grid.code === '1+5' && i === 0) tile.classList.add('tile-hero');
+          wallGrid.appendChild(tile);
+        } else {
+          const empty = createEmptyTile(slotNum, isCompact);
+          if (grid.code === '1+5' && i === 0) empty.classList.add('tile-hero');
+          wallGrid.appendChild(empty);
+        }
+      }
+    }
+
+    function createStreamTile(cam, slotNum, compact, showOsd, scaleFit, isFocused) {
+      const tile = document.createElement('div');
+      tile.className = 'stream-tile' + (isFocused ? ' focused-tile' : '');
+      tile.dataset.camId = String(cam.id);
+      tile.onclick = () => {
+        if (isFocused) setWebFocusedCamera(null);
+        else setWebFocusedCamera(cam.id);
+      };
+
+      const canvas = document.createElement('canvas');
+      canvas.className = 'tile-canvas';
+      canvas.id = 'tile-canvas-' + cam.id;
+      canvas.style.objectFit = scaleFit ? 'contain' : 'cover';
+
+      const img = document.createElement('img');
+      img.className = 'tile-img';
+      img.id = 'tile-img-' + cam.id;
+      img.style.objectFit = scaleFit ? 'contain' : 'cover';
+      img.style.display = 'none';
+
+      tile.append(canvas, img);
+
+      if (showOsd) {
+        const osd = document.createElement('div');
+        osd.className = 'osd-bar';
+
+        const pill = document.createElement('div');
+        pill.className = 'osd-pill';
+        const dot = document.createElement('span');
+        dot.className = 'status-dot connecting';
+        dot.id = 'tile-dot-' + cam.id;
+        const nameSpan = document.createElement('span');
+        nameSpan.textContent = '#' + slotNum + ' ' + cam.name;
+        pill.append(dot, nameSpan);
+        osd.appendChild(pill);
+
+        if (!compact) {
+          const meta = document.createElement('div');
+          meta.className = 'osd-meta';
+          meta.id = 'tile-meta-' + cam.id;
+          meta.textContent = cam.useTcp ? 'TCP' : 'UDP';
+          osd.appendChild(meta);
+        }
+        tile.appendChild(osd);
+      }
+
+      const overlay = document.createElement('div');
+      overlay.className = 'tile-overlay';
+      overlay.id = 'tile-overlay-' + cam.id;
+      tile.appendChild(overlay);
+
+      if (!compact) {
+        const hint = document.createElement('div');
+        hint.className = 'tile-hint';
+        hint.textContent = isFocused ? '点击返回多宫格' : '点击放大单路画面';
+        tile.appendChild(hint);
+      }
+
+      updateTileStatusUi(cam.id, cam.useTcp, compact);
+      return tile;
+    }
+
+    function createEmptyTile(slotNum, compact) {
+      const tile = document.createElement('div');
+      tile.className = 'stream-tile empty-tile';
+      tile.onclick = () => {
+        document.getElementById('addCameraCard').scrollIntoView({ behavior: 'smooth' });
+        document.getElementById('addName').focus();
+      };
+      const icon = document.createElement('div');
+      icon.style.fontSize = compact ? '16px' : '22px';
+      icon.textContent = '📷';
+      tile.appendChild(icon);
+      if (!compact) {
+        const txt = document.createElement('div');
+        txt.textContent = '通道 #' + slotNum + ' · 点击添加';
+        tile.appendChild(txt);
+      }
+      return tile;
+    }
+
+    function updateTileStatusUi(camId, useTcp, compact) {
+      const info = liveStatusMap[camId] || { status: 0, error: '', resolution: '' };
+      const dot = document.getElementById('tile-dot-' + camId);
+      if (dot) {
+        dot.className = 'status-dot ' + (info.status === 1 ? 'live' : info.status === 2 ? 'error' : 'connecting');
+      }
+      const meta = document.getElementById('tile-meta-' + camId);
+      if (meta) {
+        meta.textContent = (useTcp ? 'TCP' : 'UDP') + (info.resolution ? ' · ' + info.resolution : '');
+      }
+      const overlay = document.getElementById('tile-overlay-' + camId);
+      if (!overlay) return;
+
+      if (info.status === 1 && hasFirstFrame[camId]) {
+        overlay.style.display = 'none';
+        return;
+      }
+
+      overlay.style.display = 'flex';
+      overlay.replaceChildren();
+      if (info.status === 2) {
+        const box = document.createElement('div');
+        box.className = 'error-box';
+        box.textContent = info.error || '视频流连接异常';
+        overlay.appendChild(box);
+      } else if (!hasFirstFrame[camId]) {
+        const sp = document.createElement('div');
+        sp.className = 'spinner';
+        overlay.appendChild(sp);
+        if (!compact) {
+          const msg = document.createElement('div');
+          msg.style.fontSize = '11px';
+          msg.style.color = '#94a3b8';
+          msg.textContent = '正在加载画面...';
+          overlay.appendChild(msg);
+        }
+      } else {
+        overlay.style.display = 'none';
+      }
+    }
+
+    function renderCameraList() {
+      const cams = state.cameras || [];
       const listEl = document.getElementById('cameraList');
       listEl.replaceChildren();
       if (cams.length === 0) {
@@ -457,39 +919,35 @@ object LanWebUiHtml {
 
         const top = document.createElement('div');
         top.className = 'cam-top';
-
         const meta = document.createElement('div');
         meta.className = 'cam-meta';
-
         const nameRow = document.createElement('div');
         nameRow.className = 'cam-name';
 
         const idxSpan = document.createElement('span');
         idxSpan.className = 'cam-index';
         idxSpan.textContent = '#' + (idx + 1);
-
         const titleSpan = document.createElement('span');
         titleSpan.textContent = cam.name;
-
         const protoSpan = document.createElement('span');
         protoSpan.className = 'cam-proto';
         protoSpan.textContent = (cam.useTcp ? 'TCP' : 'UDP') + (cam.enabled ? '' : ' · 已隐藏');
 
-        nameRow.appendChild(idxSpan);
-        nameRow.appendChild(titleSpan);
-        nameRow.appendChild(protoSpan);
-
+        nameRow.append(idxSpan, titleSpan, protoSpan);
         const urlDiv = document.createElement('div');
         urlDiv.className = 'cam-url';
         urlDiv.textContent = cam.rtspUrl;
-
-        meta.appendChild(nameRow);
-        meta.appendChild(urlDiv);
+        meta.append(nameRow, urlDiv);
         top.appendChild(meta);
 
         const actions = document.createElement('div');
         actions.className = 'cam-actions';
 
+        const btnWebFocus = mkBtn('网页看大图', 'btn-active', () => {
+          setWebFocusedCamera(cam.id);
+          document.getElementById('monitorWallCard').scrollIntoView({ behavior: 'smooth' });
+        });
+        btnWebFocus.disabled = !cam.enabled;
         const btnFocus = mkBtn('电视聚焦', 'btn-ghost', () => sendControl({ focusedCameraId: cam.id }));
         const btnUp = mkBtn('↑ 上移', 'btn-ghost', () => moveCamera(idx, -1));
         btnUp.disabled = idx === 0;
@@ -501,7 +959,7 @@ object LanWebUiHtml {
         const btnEdit = mkBtn('编辑', 'btn-ghost', () => openEditModal(cam));
         const btnDel = mkBtn('删除', 'btn-danger', () => deleteCamera(cam));
 
-        actions.append(btnFocus, btnUp, btnDown, btnTop, btnToggle, btnEdit, btnDel);
+        actions.append(btnWebFocus, btnFocus, btnUp, btnDown, btnTop, btnToggle, btnEdit, btnDel);
         card.append(top, actions);
         listEl.appendChild(card);
       });
@@ -515,6 +973,260 @@ object LanWebUiHtml {
       b.onclick = onClick;
       return b;
     }
+
+    function restartLiveLoop() {
+      streamLoopToken++;
+      if (activeAbort) {
+        try { activeAbort.abort(); } catch (_) {}
+        activeAbort = null;
+      }
+      if (!previewEnabled || document.hidden) {
+        updateFpsBadge('已暂停');
+        return;
+      }
+      const visible = getVisibleCameras();
+      if (visible.length === 0) {
+        updateFpsBadge('等待摄像头');
+        return;
+      }
+      runLiveLoop(streamLoopToken);
+    }
+
+    function updateFpsBadge(text, isWarn = false) {
+      const badge = document.getElementById('liveFpsBadge');
+      badge.textContent = text;
+      badge.className = 'badge ' + (isWarn ? 'badge-warn' : 'badge-live');
+      const dot = document.getElementById('headerDot');
+      dot.className = 'dot' + (isWarn ? ' paused' : '');
+    }
+
+    async function runLiveLoop(token) {
+      while (token === streamLoopToken && previewEnabled && !document.hidden) {
+        const visible = getVisibleCameras();
+        if (visible.length === 0) break;
+        const ids = visible.map(c => c.id).join(',');
+        const isSingle = visible.length === 1;
+        const width = isSingle ? (highQuality ? 1280 : 960) : (visible.length >= 9 ? (highQuality ? 420 : 320) : (highQuality ? 640 : 480));
+        const quality = isSingle ? (highQuality ? 85 : 76) : (highQuality ? 76 : 65);
+
+        const controller = new AbortController();
+        activeAbort = controller;
+        const headers = {};
+        if (accessPin) headers['X-Access-Pin'] = accessPin;
+
+        try {
+          const res = await fetch('/api/live/frames?ids=' + encodeURIComponent(ids) + '&w=' + width + '&q=' + quality, {
+            headers,
+            signal: controller.signal
+          });
+          if (res.status === 401) {
+            document.getElementById('pinModal').classList.add('open');
+            updateFpsBadge('需要密码', true);
+            break;
+          }
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          const buf = await res.arrayBuffer();
+          if (token !== streamLoopToken) break;
+          await decodeAndPaintPayload(buf, visible);
+
+          const now = performance.now();
+          fpsTimestamps.push(now);
+          fpsTimestamps = fpsTimestamps.filter(t => now - t <= 2000);
+          const fps = fpsTimestamps.length > 1
+            ? Math.round((fpsTimestamps.length - 1) * 1000 / Math.max(1, fpsTimestamps[fpsTimestamps.length - 1] - fpsTimestamps[0]))
+            : 1;
+          updateFpsBadge('实时监控 · ' + fps + ' FPS');
+        } catch (err) {
+          if (err && err.name === 'AbortError') break;
+          updateFpsBadge('重连中...', true);
+          await new Promise(r => setTimeout(r, 800));
+        }
+
+        const minDelay = isSingle ? 40 : (visible.length >= 9 ? 90 : 60);
+        await new Promise(r => setTimeout(r, minDelay));
+      }
+    }
+
+    async function decodeAndPaintPayload(buf, visibleCams) {
+      if (!buf || buf.byteLength < 6) return;
+      const view = new DataView(buf);
+      if (view.getUint8(0) !== 84 || view.getUint8(1) !== 86 || view.getUint8(2) !== 67 || view.getUint8(3) !== 77) {
+        return;
+      }
+      const count = view.getUint16(4, false);
+      let offset = 6;
+      const camMap = {};
+      visibleCams.forEach(c => { camMap[c.id] = c; });
+      const isCompact = visibleCams.length >= 9;
+
+      for (let i = 0; i < count; i++) {
+        if (offset + 19 > buf.byteLength) break;
+        const hi = view.getUint32(offset, false);
+        const lo = view.getUint32(offset + 4, false);
+        const camId = hi * 4294967296 + lo;
+        offset += 8;
+
+        const statusCode = view.getUint8(offset); offset += 1;
+        const vw = view.getUint16(offset, false); offset += 2;
+        const vh = view.getUint16(offset, false); offset += 2;
+        const errLen = view.getUint16(offset, false); offset += 2;
+        let errText = '';
+        if (errLen > 0 && offset + errLen <= buf.byteLength) {
+          errText = textDecoder.decode(new Uint8Array(buf, offset, errLen));
+        }
+        offset += errLen;
+
+        if (offset + 4 > buf.byteLength) break;
+        const frameLen = view.getUint32(offset, false);
+        offset += 4;
+
+        liveStatusMap[camId] = {
+          status: statusCode,
+          error: errText,
+          resolution: (vw > 0 && vh > 0) ? (vw + '×' + vh) : ''
+        };
+
+        if (frameLen > 0 && offset + frameLen <= buf.byteLength) {
+          const blob = new Blob([new Uint8Array(buf, offset, frameLen)], { type: 'image/jpeg' });
+          await paintCameraBlob(camId, blob);
+          hasFirstFrame[camId] = true;
+        } else if (statusCode !== 1) {
+          hasFirstFrame[camId] = false;
+        }
+        offset += frameLen;
+
+        const cam = camMap[camId];
+        if (cam) updateTileStatusUi(camId, cam.useTcp, isCompact);
+      }
+    }
+
+    async function paintCameraBlob(camId, blob) {
+      const canvas = document.getElementById('tile-canvas-' + camId);
+      const imgEl = document.getElementById('tile-img-' + camId);
+      if (!canvas) return;
+
+      if (typeof createImageBitmap === 'function') {
+        try {
+          const bmp = await createImageBitmap(blob);
+          if (canvas.width !== bmp.width || canvas.height !== bmp.height) {
+            canvas.width = bmp.width;
+            canvas.height = bmp.height;
+          }
+          const ctx = canvas.getContext('2d');
+          if (ctx) ctx.drawImage(bmp, 0, 0);
+          bmp.close();
+          canvas.style.display = 'block';
+          if (imgEl) imgEl.style.display = 'none';
+          return;
+        } catch (_) {}
+      }
+
+      if (imgEl) {
+        const url = URL.createObjectURL(blob);
+        const prevUrl = imgEl.dataset.objUrl;
+        imgEl.onload = () => {
+          if (prevUrl) URL.revokeObjectURL(prevUrl);
+        };
+        imgEl.dataset.objUrl = url;
+        imgEl.src = url;
+        imgEl.style.display = 'block';
+        canvas.style.display = 'none';
+      }
+    }
+
+    function togglePreview() {
+      previewEnabled = !previewEnabled;
+      document.getElementById('togglePlayBtn').textContent = previewEnabled ? '暂停画面' : '恢复画面';
+      restartLiveLoop();
+    }
+
+    function toggleQuality() {
+      highQuality = !highQuality;
+      const btn = document.getElementById('qualityBtn');
+      btn.textContent = highQuality ? '画质: 高清' : '画质: 标准';
+      btn.className = 'btn btn-sm ' + (highQuality ? 'btn-active' : 'btn-ghost');
+    }
+
+    function toggleSyncTv() {
+      syncWithTv = !syncWithTv;
+      const btn = document.getElementById('syncTvBtn');
+      btn.textContent = syncWithTv ? '同步电视: 开' : '仅网页浏览';
+      btn.className = 'btn btn-sm ' + (syncWithTv ? 'btn-active' : 'btn-ghost');
+      showToast(syncWithTv ? '切换宫格/翻页将同步控制电视' : '已切换为网页独立浏览，不打扰电视');
+    }
+
+    async function selectGridMode(code) {
+      webFocusedId = null;
+      webGridMode = code;
+      webPage = 0;
+      if (syncWithTv) {
+        await sendControl({ focusedCameraId: -1 }, true);
+        await updateSettings({ gridMode: code });
+      } else {
+        render();
+      }
+    }
+
+    async function changeWebPage(delta) {
+      const enabled = getEnabledCameras();
+      const grid = getActiveGridInfo();
+      const total = Math.max(1, Math.ceil(enabled.length / grid.slots));
+      if (total <= 1) return;
+      webPage = ((webPage + delta) % total + total) % total;
+      if (syncWithTv) {
+        await sendControl({ pageDelta: delta }, true);
+      }
+      render();
+    }
+
+    async function setWebFocusedCamera(camId) {
+      webFocusedId = camId;
+      if (syncWithTv) {
+        await sendControl({ focusedCameraId: camId ? camId : -1 }, true);
+      }
+      render();
+    }
+
+    function stepWebFocusedCamera(delta) {
+      const enabled = getEnabledCameras();
+      if (enabled.length === 0 || webFocusedId == null) return;
+      const idx = enabled.findIndex(c => c.id === webFocusedId);
+      if (idx < 0) return;
+      const nextIdx = ((idx + delta) % enabled.length + enabled.length) % enabled.length;
+      setWebFocusedCamera(enabled[nextIdx].id);
+    }
+
+    function syncFocusedToTv() {
+      if (webFocusedId != null) {
+        sendControl({ focusedCameraId: webFocusedId });
+      }
+    }
+
+    function toggleOsdSetting() {
+      const cur = state.settings && state.settings.showOsdOverlay !== false;
+      updateSettings({ showOsdOverlay: !cur });
+    }
+
+    function toggleBrowserFullscreen() {
+      const stage = document.getElementById('wallStage');
+      if (!document.fullscreenElement) {
+        if (stage.requestFullscreen) {
+          stage.requestFullscreen().catch(() => showToast('当前浏览器不支持全屏 API'));
+        }
+      } else {
+        document.exitFullscreen();
+      }
+    }
+
+    document.addEventListener('fullscreenchange', () => {
+      const stage = document.getElementById('wallStage');
+      if (document.fullscreenElement === stage) stage.classList.add('browser-fullscreen');
+      else stage.classList.remove('browser-fullscreen');
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      restartLiveLoop();
+    });
 
     async function addCamera() {
       const name = document.getElementById('addName').value.trim();
@@ -630,13 +1342,13 @@ object LanWebUiHtml {
       } catch (e) { showToast(e.message); }
     }
 
-    async function sendControl(ctrl) {
+    async function sendControl(ctrl, silent = false) {
       try {
         await apiFetch('/api/control', {
           method: 'POST',
           body: JSON.stringify(ctrl)
         });
-        showToast('指令已发送至电视');
+        if (!silent) showToast('指令已发送至电视');
       } catch (e) { showToast(e.message); }
     }
 
@@ -676,6 +1388,32 @@ object LanWebUiHtml {
     }
 
     loadState();
+    setInterval(async () => {
+      if (!syncWithTv || document.hidden) return;
+      if (document.getElementById('editModal').classList.contains('open')) return;
+      if (document.getElementById('pinModal').classList.contains('open')) return;
+      try {
+        const next = await apiFetch('/api/state');
+        const prevSig = JSON.stringify({
+          c: (state.cameras || []).map(x => [x.id, x.name, x.rtspUrl, x.sortOrder, x.enabled, x.useTcp]),
+          s: state.settings,
+          p: state.serverInfo ? [state.serverInfo.currentPage, state.serverInfo.focusedCameraId] : []
+        });
+        const nextSig = JSON.stringify({
+          c: (next.cameras || []).map(x => [x.id, x.name, x.rtspUrl, x.sortOrder, x.enabled, x.useTcp]),
+          s: next.settings,
+          p: next.serverInfo ? [next.serverInfo.currentPage, next.serverInfo.focusedCameraId] : []
+        });
+        state = next;
+        if (prevSig !== nextSig) {
+          webGridMode = (state.settings && state.settings.gridMode) || '4';
+          webPage = (state.serverInfo && state.serverInfo.currentPage) || 0;
+          const tvFocus = state.serverInfo && state.serverInfo.focusedCameraId;
+          webFocusedId = tvFocus && tvFocus > 0 ? tvFocus : null;
+          render();
+        }
+      } catch (_) {}
+    }, 5000);
   </script>
 </body>
 </html>

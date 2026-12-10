@@ -89,6 +89,7 @@ import com.example.ui.MonitorUiState
 import com.example.ui.MonitorViewModel
 import com.example.ui.components.TvActionButton
 import com.example.ui.player.CameraGridBoard
+import com.example.ui.player.HeadlessStreamHost
 import com.example.ui.theme.EmeraldLive
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -201,11 +202,39 @@ fun MonitorHomeScreen(viewModel: MonitorViewModel) {
     contentWindowInsets = WindowInsets(0, 0, 0, 0),
     snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
   ) { innerPadding ->
-    Box(
-      modifier =
-        Modifier.fillMaxSize()
-          .padding(innerPadding)
-          .onPreviewKeyEvent { event ->
+    val visibleForegroundIds =
+      remember(
+        state.enabledCameras,
+        state.currentPage,
+        state.focusedCameraId,
+        state.settings.gridMode,
+      ) {
+        when {
+          state.enabledCameras.isEmpty() -> emptySet()
+          state.focusedCameraId != null -> setOf(state.focusedCameraId!!)
+          else -> {
+            val slots = state.settings.gridMode.maxSlots
+            val start = state.currentPage * slots
+            state.enabledCameras.drop(start).take(slots).map { it.id }.toSet()
+          }
+        }
+      }
+
+    Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+      // Offscreen on-demand stream decoders for web clients viewing cameras not on the TV screen
+      HeadlessStreamHost(
+        enabledCameras = state.enabledCameras,
+        visibleForegroundCameraIds = visibleForegroundIds,
+        autoReconnect = state.settings.autoReconnect,
+        reconnectDelaySec = state.settings.reconnectDelaySec,
+        modifier = Modifier.align(Alignment.TopStart),
+      )
+
+      Box(
+        modifier =
+          Modifier.fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .onPreviewKeyEvent { event ->
             if (event.type == KeyEventType.KeyDown) {
               when (event.key) {
                 Key.Menu, Key.Info -> {
@@ -427,6 +456,7 @@ fun MonitorHomeScreen(viewModel: MonitorViewModel) {
             },
           )
         }
+      }
       }
     }
   }

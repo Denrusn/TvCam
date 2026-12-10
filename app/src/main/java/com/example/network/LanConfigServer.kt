@@ -8,13 +8,19 @@ import com.example.model.AudioMode
 import com.example.model.GridLayoutMode
 import com.example.model.ScaleMode
 import fi.iki.elonen.NanoHTTPD
+import java.io.ByteArrayInputStream
 import java.io.File
+import java.net.URLDecoder
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 
 interface LanServerDelegate {
   fun getCurrentSettings(): MonitorSettings
+
+  fun getCurrentPage(): Int = 0
+
+  fun getFocusedCameraId(): Long? = null
 
   suspend fun updateGridMode(mode: GridLayoutMode)
 
@@ -52,7 +58,11 @@ class LanConfigServer(
     if (uri.startsWith("/api/")) {
       val requiredPin = delegate.getCurrentSettings().accessPin
       if (requiredPin.isNotEmpty()) {
-        val providedPin = session.headers["x-access-pin"]?.trim() ?: ""
+        val queryParams = parseQueryParams(session.queryParameterString)
+        val providedPin =
+          session.headers["x-access-pin"]?.trim()
+            ?: queryParams["pin"]?.trim()
+            ?: ""
         if (providedPin != requiredPin) {
           return jsonError(Response.Status.UNAUTHORIZED, "访问密码错误或未提供")
         }
@@ -67,6 +77,8 @@ class LanConfigServer(
     return try {
       when {
         uri == "/api/state" && method == Method.GET -> handleGetState()
+        uri == "/api/live/frames" && method == Method.GET -> handleGetLiveFrames(session)
+        uri == "/api/live/snapshot" && method == Method.GET -> handleGetLiveSnapshot(session)
         uri == "/api/cameras" && method == Method.POST -> handleAddCamera(readJsonBody(session))
         uri == "/api/cameras/update" && method == Method.POST -> handleUpdateCamera(readJsonBody(session))
         uri.startsWith("/api/cameras/") && method == Method.PUT -> {
@@ -99,6 +111,7 @@ class LanConfigServer(
 
     val camArray = JSONArray()
     cameras.forEach { cam ->
+      val live = StreamFrameHub.getRuntimeInfo(cam.id)
       camArray.put(
         JSONObject()
           .put("id", cam.id)
@@ -107,6 +120,9 @@ class LanConfigServer(
           .put("sortOrder", cam.sortOrder)
           .put("enabled", cam.enabled)
           .put("useTcp", cam.useTcp)
+          .put("liveStatus", live.status.code)
+          .put("liveError", live.errorText ?: "")
+          .put("resolutionLabel", live.resolutionLabel ?: "")
       )
     }
 
@@ -116,12 +132,16 @@ class LanConfigServer(
         .put("audioMode", settings.audioMode.code)
         .put("scaleMode", settings.scaleMode.code)
         .put("autoReconnect", settings.autoReconnect)
+        .put("reconnectDelaySec", settings.reconnectDelaySec)
+        .put("carouselIntervalSec", settings.carouselIntervalSec)
         .put("showOsdOverlay", settings.showOsdOverlay)
 
     val serverInfo =
       JSONObject()
         .put("deviceName", "${Build.MANUFACTURER} ${Build.MODEL}".trim())
         .put("port", listeningPort)
+        .put("currentPage", delegate.getCurrentPage())
+        .put("focusedCameraId", delegate.getFocusedCameraId() ?: -1L)
 
     return jsonOk(
       JSONObject()
@@ -226,6 +246,68 @@ class LanConfigServer(
       delegate.onRemoteFocusCamera(if (camId > 0L) camId else null)
     }
     return jsonOk(JSONObject().put("ok", true))
+  }
+
+  private fun handleGetLiveFrames(session: IHTTPSession): Response {
+    val params = parseQueryParams(session.queryParameterString)
+    val rawIds = params["ids"] ?: ""
+    val ids =
+      rawIds
+        .split(",")
+        .mapNotNull { it.trim().toLongOrNull() }
+        .filter { it > 0L }
+        .distinct()
+        .take(16)
+    val maxWidth = (params["w"]?.toIntOrNull() ?: 480).coerceIn(160, 1280)
+    val quality = (params["q"]?.toIntOrNull() ?: 68).coerceIn(35, 92)
+
+    val payload = runBlocking { StreamFrameHub.buildLiveFramesPayload(ids, maxWidth, quality) }
+    return addCors(
+      newFixedLengthResponse(
+        Response.Status.OK,
+        "application/octet-stream",
+        ByteArrayInputStream(payload),
+        payload.size.toLong(),
+      )
+    )
+  }
+
+  private fun handleGetLiveSnapshot(session: IHTTPSession): Response {
+    val params = parseQueryParams(session.queryParameterString)
+    val camId =
+      params["id"]?.toLongOrNull()
+        ?: return jsonError(Response.Status.BAD_REQUEST, "缺少有效的摄像头 id")
+    val maxWidth = (params["w"]?.toIntOrNull() ?: 960).coerceIn(160, 1280)
+    val quality = (params["q"]?.toIntOrNull() ?: 78).coerceIn(35, 92)
+
+    StreamFrameHub.markWebRequested(listOf(camId))
+    val jpeg = runBlocking { StreamFrameHub.captureJpegFrame(camId, maxWidth, quality) }
+    if (jpeg == null || jpeg.isEmpty()) {
+      return jsonError(Response.Status.NOT_FOUND, "摄像头画面暂未就绪")
+    }
+    return addCors(
+      newFixedLengthResponse(
+        Response.Status.OK,
+        "image/jpeg",
+        ByteArrayInputStream(jpeg),
+        jpeg.size.toLong(),
+      )
+    )
+  }
+
+  private fun parseQueryParams(queryString: String?): Map<String, String> {
+    if (queryString.isNullOrBlank()) return emptyMap()
+    val result = LinkedHashMap<String, String>()
+    queryString.split("&").forEach { pair ->
+      if (pair.isBlank()) return@forEach
+      val idx = pair.indexOf('=')
+      val rawKey = if (idx >= 0) pair.substring(0, idx) else pair
+      val rawVal = if (idx >= 0) pair.substring(idx + 1) else ""
+      val key = runCatching { URLDecoder.decode(rawKey, "UTF-8") }.getOrDefault(rawKey)
+      val value = runCatching { URLDecoder.decode(rawVal, "UTF-8") }.getOrDefault(rawVal)
+      if (key.isNotEmpty()) result[key] = value
+    }
+    return result
   }
 
   private fun readJsonBody(session: IHTTPSession): JSONObject {

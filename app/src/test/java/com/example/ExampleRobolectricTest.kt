@@ -1,6 +1,7 @@
 package com.example
 
 import android.content.Context
+import android.graphics.Bitmap
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.MonitorDatabase
@@ -9,12 +10,18 @@ import com.example.data.repository.CameraRepository
 import com.example.model.AudioMode
 import com.example.model.GridLayoutMode
 import com.example.model.ScaleMode
+import com.example.model.StreamStatus
 import com.example.network.LanConfigServer
 import com.example.network.LanServerDelegate
 import com.example.network.QrCodeGenerator
+import com.example.network.StreamFrameHub
+import com.example.network.StreamFrameSource
+import com.example.network.StreamRuntimeInfo
 import fi.iki.elonen.NanoHTTPD
 import java.net.HttpURLConnection
 import java.net.URL
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlinx.coroutines.test.runTest
 import org.json.JSONArray
 import org.json.JSONObject
@@ -45,6 +52,7 @@ class ExampleRobolectricTest {
 
   @After
   fun tearDown() {
+    StreamFrameHub.clearForTest()
     db.close()
   }
 
@@ -159,6 +167,89 @@ class ExampleRobolectricTest {
       assertEquals(1, cams.length())
       assertEquals("院子北门", cams.getJSONObject(0).getString("name"))
       stateConn.disconnect()
+    } finally {
+      server.stop()
+    }
+  }
+
+  @Test
+  fun `live frames endpoint packs binary frames and snapshot returns jpeg`() = runTest {
+    val activeSettings = MonitorSettings()
+    val delegate =
+      object : LanServerDelegate {
+        override fun getCurrentSettings(): MonitorSettings = activeSettings
+        override suspend fun updateGridMode(mode: GridLayoutMode) = Unit
+        override suspend fun updateAudioMode(mode: AudioMode) = Unit
+        override suspend fun updateScaleMode(mode: ScaleMode) = Unit
+        override suspend fun updateAutoReconnect(enabled: Boolean) = Unit
+        override suspend fun updateShowOsd(show: Boolean) = Unit
+        override fun onRemotePageDelta(delta: Int) = Unit
+        override fun onRemoteFocusCamera(cameraId: Long?) = Unit
+      }
+
+    val camId = repository.addCamera("前院", "rtsp://admin:123456@192.168.1.91:554/ch1").getOrThrow()
+    StreamFrameHub.registerSource(
+      camId,
+      object : StreamFrameSource {
+        override val sourceId: String = "test_src"
+        override val isForeground: Boolean = true
+        override val requiresMainThread: Boolean = false
+        override fun captureBitmap(maxWidth: Int): Bitmap {
+          return Bitmap.createBitmap(160, 90, Bitmap.Config.ARGB_8888)
+        }
+      },
+    )
+    StreamFrameHub.updateRuntimeInfo(
+      cameraId = camId,
+      sourceId = "test_src",
+      info =
+        StreamRuntimeInfo(
+          status = StreamStatus.LIVE,
+          errorText = null,
+          resolutionLabel = "1280×720",
+          videoWidth = 1280,
+          videoHeight = 720,
+        ),
+    )
+
+    val server = LanConfigServer(0, repository, delegate)
+    server.start(NanoHTTPD.SOCKET_READ_TIMEOUT, false)
+    try {
+      val port = server.listeningPort
+
+      // Binary frames endpoint
+      val framesConn =
+        (URL("http://127.0.0.1:$port/api/live/frames?ids=$camId&w=320&q=70").openConnection() as HttpURLConnection)
+      assertEquals(200, framesConn.responseCode)
+      val payload = framesConn.inputStream.readBytes()
+      framesConn.disconnect()
+
+      val buf = ByteBuffer.wrap(payload).order(ByteOrder.BIG_ENDIAN)
+      val magic = ByteArray(4)
+      buf.get(magic)
+      assertEquals("TVCM", String(magic, Charsets.US_ASCII))
+      val count = buf.short.toInt() and 0xFFFF
+      assertEquals(1, count)
+      assertEquals(camId, buf.long)
+      assertEquals(StreamStatus.LIVE.code, buf.get().toInt() and 0xFF)
+      assertEquals(1280, buf.short.toInt() and 0xFFFF)
+      assertEquals(720, buf.short.toInt() and 0xFFFF)
+      val errLen = buf.short.toInt() and 0xFFFF
+      assertEquals(0, errLen)
+      val frameLen = buf.int
+      assertTrue(frameLen > 0)
+
+      // Single JPEG snapshot endpoint
+      val snapConn =
+        (URL("http://127.0.0.1:$port/api/live/snapshot?id=$camId&w=320&q=75").openConnection() as HttpURLConnection)
+      assertEquals(200, snapConn.responseCode)
+      assertTrue(snapConn.contentType.startsWith("image/jpeg"))
+      val jpegBytes = snapConn.inputStream.readBytes()
+      snapConn.disconnect()
+      assertTrue(jpegBytes.size > 2)
+      // JPEG SOI marker 0xFF 0xD8
+      assertEquals(0xFF, jpegBytes[0].toInt() and 0xFF)
+      assertEquals(0xD8, jpegBytes[1].toInt() and 0xFF)
     } finally {
       server.stop()
     }
