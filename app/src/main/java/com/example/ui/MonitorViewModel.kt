@@ -350,6 +350,10 @@ class MonitorViewModel(application: Application) : AndroidViewModel(application)
     viewModelScope.launch { settingsRepository.setAutoCheckUpdate(enabled) }
   }
 
+  fun setUpdateMirrorPrefix(prefix: String) {
+    viewModelScope.launch { settingsRepository.setUpdateMirrorPrefix(prefix) }
+  }
+
   fun checkForUpdates(manual: Boolean = true) {
     val cur = _updateState.value
     if (cur is UpdateUiState.Checking || cur is UpdateUiState.Downloading) return

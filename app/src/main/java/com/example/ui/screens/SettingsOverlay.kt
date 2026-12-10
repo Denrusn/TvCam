@@ -44,6 +44,7 @@ import com.example.model.GridLayoutMode
 import com.example.model.ScaleMode
 import com.example.ui.components.TvActionButton
 import com.example.ui.components.TvSettingSwitchRow
+import com.example.update.AppUpdateManager
 import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -61,6 +62,7 @@ fun SettingsOverlay(
   onToggleClock: (Boolean) -> Unit,
   onSelectServerPort: (Int) -> Unit,
   onToggleAutoCheckUpdate: (Boolean) -> Unit,
+  onSelectUpdateMirror: (String) -> Unit,
   onCheckUpdateNow: () -> Unit,
   onClose: () -> Unit,
 ) {
@@ -255,6 +257,32 @@ fun SettingsOverlay(
           checked = settings.autoCheckUpdate,
           onCheckedChange = onToggleAutoCheckUpdate,
         )
+        Text(
+          text = "更新下载加速路线（默认自动切换国内可用代理）",
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          val mirrorChoices =
+            listOf(
+              "" to "自动优选 (推荐)",
+              "https://gh-proxy.org/" to "gh-proxy.org",
+              "https://ghfast.top/" to "ghfast.top",
+              "https://gh-proxy.com/" to "gh-proxy.com",
+              AppUpdateManager.MIRROR_MODE_DIRECT to "直连 GitHub",
+            )
+          mirrorChoices.forEach { (value, label) ->
+            TvActionButton(
+              onClick = { onSelectUpdateMirror(value) },
+              selected = settings.updateMirrorPrefix.equals(value, ignoreCase = true),
+            ) {
+              Text(label)
+            }
+          }
+        }
         Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.SpaceBetween,

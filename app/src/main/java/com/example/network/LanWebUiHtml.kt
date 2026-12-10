@@ -554,8 +554,8 @@ object LanWebUiHtml {
       </div>
       <div class="row-2 form-row">
         <div>
-          <label for="updateMirrorInput">下载加速镜像前缀（可选，国内访问慢时填写）</label>
-          <input id="updateMirrorInput" type="text" placeholder="例如：https://ghfast.top/" />
+          <label for="updateMirrorInput">下载加速镜像前缀（留空自动优选 gh-proxy.org / ghfast.top / gh-proxy.com）</label>
+          <input id="updateMirrorInput" type="text" placeholder="留空自动优选，或填 direct 强制直连" />
         </div>
         <div>
           <label for="updateTokenInput">GitHub 访问令牌（可选，私有仓库时填写）</label>

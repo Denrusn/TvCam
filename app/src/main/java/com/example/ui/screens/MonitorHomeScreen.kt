@@ -436,6 +436,7 @@ fun MonitorHomeScreen(viewModel: MonitorViewModel) {
               onToggleClock = viewModel::setShowClockHud,
               onSelectServerPort = viewModel::setServerPort,
               onToggleAutoCheckUpdate = viewModel::setAutoCheckUpdate,
+              onSelectUpdateMirror = viewModel::setUpdateMirrorPrefix,
               onCheckUpdateNow = { viewModel.checkForUpdates(manual = true) },
               onClose = viewModel::closeOverlay,
             )

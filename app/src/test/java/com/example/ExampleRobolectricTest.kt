@@ -307,5 +307,16 @@ class ExampleRobolectricTest {
     assertNotNull(parsedManifest)
     assertEquals(113, parsedManifest!!.versionCode)
     assertTrue(AppUpdateManager.isNewerVersion(parsedManifest, 112, "1.0.12"))
+
+    val defaultMirrors = AppUpdateManager.buildCandidateMirrors("")
+    assertEquals(
+      listOf("https://gh-proxy.org/", "https://ghfast.top/", "https://gh-proxy.com/", ""),
+      defaultMirrors,
+    )
+    assertEquals(listOf(""), AppUpdateManager.buildCandidateMirrors(AppUpdateManager.MIRROR_MODE_DIRECT))
+    assertEquals(
+      listOf("https://custom.mirror/", "https://gh-proxy.org/", "https://ghfast.top/", "https://gh-proxy.com/", ""),
+      AppUpdateManager.buildCandidateMirrors("https://custom.mirror"),
+    )
   }
 }

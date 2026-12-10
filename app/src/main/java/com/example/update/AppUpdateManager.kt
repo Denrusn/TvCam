@@ -76,8 +76,29 @@ object AppUpdateManager {
   const val DEFAULT_UPDATE_MANIFEST_URL =
     "https://github.com/Denrusn/TvCam/releases/latest/download/update.json"
   const val DEFAULT_WEB_LATEST_URL = "https://github.com/Denrusn/TvCam/releases/latest"
+  const val MIRROR_MODE_DIRECT = "direct"
+
+  // Verified mainland-China reachable GitHub release proxies (tested against TvCam releases)
+  val VERIFIED_GITHUB_MIRRORS: List<String> =
+    listOf(
+      "https://gh-proxy.org/",
+      "https://ghfast.top/",
+      "https://gh-proxy.com/",
+    )
 
   private val VERSION_CODE_REGEX = Regex("""versionCode\s*[:=]\s*(\d+)""", RegexOption.IGNORE_CASE)
+
+  internal fun buildCandidateMirrors(mirrorPrefix: String): List<String> {
+    val clean = mirrorPrefix.trim()
+    if (clean.equals(MIRROR_MODE_DIRECT, ignoreCase = true)) {
+      return listOf("")
+    }
+    if (clean.isEmpty()) {
+      return VERIFIED_GITHUB_MIRRORS + ""
+    }
+    val normalized = if (clean.endsWith("/")) clean else "$clean/"
+    return (listOf(normalized) + VERIFIED_GITHUB_MIRRORS + "").distinct()
+  }
 
   suspend fun checkForUpdate(
     apiUrl: String = DEFAULT_RELEASES_API,
@@ -88,13 +109,16 @@ object AppUpdateManager {
   ): UpdateCheckResult =
     withContext(Dispatchers.IO) {
       val cleanToken = githubToken.trim()
+      val candidateMirrors = buildCandidateMirrors(mirrorPrefix)
 
-      // For public repos without a token, prefer update.json from releases/latest/download
-      // to completely bypass api.github.com unauthenticated 60 req/hr IP rate limits.
+      // For public repos without a token, prefer update.json via verified mirrors + direct fallback
+      // to bypass api.github.com 60 req/hr limit and domestic GitHub connectivity issues.
       if (cleanToken.isEmpty() && apiUrl == DEFAULT_RELEASES_API) {
-        val manifestResult = checkViaManifest(mirrorPrefix, currentVersionName)
-        if (manifestResult != null) {
-          return@withContext evaluateRelease(manifestResult, currentVersionCode, currentVersionName)
+        for (mirror in candidateMirrors) {
+          val manifestResult = checkViaManifest(mirror, currentVersionName)
+          if (manifestResult != null) {
+            return@withContext evaluateRelease(manifestResult, currentVersionCode, currentVersionName)
+          }
         }
       }
 
@@ -104,8 +128,8 @@ object AppUpdateManager {
         conn =
           (URL(targetUrl).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
-            connectTimeout = 10_000
-            readTimeout = 12_000
+            connectTimeout = 8_000
+            readTimeout = 10_000
             setRequestProperty("Accept", "application/vnd.github+json")
             setRequestProperty("User-Agent", "LanCamTV/${currentVersionName}")
             if (cleanToken.isNotEmpty()) {
@@ -122,11 +146,13 @@ object AppUpdateManager {
           return@withContext evaluateRelease(release, currentVersionCode, currentVersionName)
         }
 
-        // Fallback to web redirect check when GitHub API rate-limits (403/429)
+        // Fallback to web redirect check across mirrors when GitHub API rate-limits (403/429)
         if (code == 403 || code == 429) {
-          val redirectRelease = checkViaWebRedirect(mirrorPrefix, currentVersionName)
-          if (redirectRelease != null) {
-            return@withContext evaluateRelease(redirectRelease, currentVersionCode, currentVersionName)
+          for (mirror in candidateMirrors) {
+            val redirectRelease = checkViaWebRedirect(mirror, currentVersionName)
+            if (redirectRelease != null) {
+              return@withContext evaluateRelease(redirectRelease, currentVersionCode, currentVersionName)
+            }
           }
         }
 
@@ -137,15 +163,111 @@ object AppUpdateManager {
         }
         UpdateCheckResult.Error("检查更新失败 (HTTP $code)")
       } catch (e: Exception) {
-        val fallback = checkViaWebRedirect(mirrorPrefix, currentVersionName)
-        if (fallback != null) {
-          evaluateRelease(fallback, currentVersionCode, currentVersionName)
-        } else {
-          UpdateCheckResult.Error("检查更新网络异常: ${e.message ?: "请检查网络连接"}")
+        for (mirror in candidateMirrors) {
+          val fallback = checkViaWebRedirect(mirror, currentVersionName)
+          if (fallback != null) {
+            return@withContext evaluateRelease(fallback, currentVersionCode, currentVersionName)
+          }
         }
+        UpdateCheckResult.Error("检查更新网络异常: ${e.message ?: "请检查网络连接"}")
       } finally {
         conn?.disconnect()
       }
+    }
+
+  suspend fun downloadApk(
+    context: Context,
+    release: ReleaseInfo,
+    mirrorPrefix: String = "",
+    githubToken: String = "",
+    cancelled: AtomicBoolean = AtomicBoolean(false),
+    onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit,
+  ): Result<File> =
+    withContext(Dispatchers.IO) {
+      val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
+      val tempFile = File(updatesDir, "LanCamTV-update.apk.tmp")
+      val finalFile = File(updatesDir, "LanCamTV-update.apk")
+
+      val cleanToken = githubToken.trim()
+      val useApiAsset = cleanToken.isNotEmpty() && release.assetApiUrl.isNotBlank()
+      val attempts =
+        if (useApiAsset) {
+          listOf(release.assetApiUrl to true)
+        } else {
+          buildCandidateMirrors(mirrorPrefix).map { mirror ->
+            applyMirrorPrefix(release.apkDownloadUrl, mirror) to false
+          }
+        }
+
+      var lastError: Throwable? = null
+      for ((targetUrl, isApiAsset) in attempts) {
+        if (cancelled.get()) {
+          if (tempFile.exists()) tempFile.delete()
+          return@withContext Result.failure(InterruptedException("已取消下载"))
+        }
+
+        val attemptResult =
+          runCatching {
+            if (tempFile.exists()) tempFile.delete()
+            val conn = openDownloadConnection(targetUrl, isApiAsset, cleanToken)
+            try {
+              val code = conn.responseCode
+              if (code !in 200..299) {
+                throw IllegalStateException("下载安装包失败 (HTTP $code)")
+              }
+              val totalBytes =
+                conn.contentLengthLong.takeIf { it > 0L } ?: release.assetSizeBytes.coerceAtLeast(0L)
+
+              conn.inputStream.use { input ->
+                FileOutputStream(tempFile).use { output ->
+                  val buffer = ByteArray(16 * 1024)
+                  var downloaded = 0L
+                  var lastNotifyAt = 0L
+                  while (true) {
+                    coroutineContext.ensureActive()
+                    if (cancelled.get()) {
+                      throw InterruptedException("已取消下载")
+                    }
+                    val read = input.read(buffer)
+                    if (read == -1) break
+                    output.write(buffer, 0, read)
+                    downloaded += read
+                    val now = System.currentTimeMillis()
+                    if (now - lastNotifyAt >= 120L || (totalBytes > 0L && downloaded >= totalBytes)) {
+                      lastNotifyAt = now
+                      onProgress(downloaded, totalBytes)
+                    }
+                  }
+                  output.flush()
+                }
+              }
+            } finally {
+              conn.disconnect()
+            }
+
+            if (!tempFile.exists() || tempFile.length() < 1024L || !hasZipMagic(tempFile)) {
+              tempFile.delete()
+              throw IllegalStateException("下载的 APK 文件无效或损坏")
+            }
+            if (finalFile.exists()) finalFile.delete()
+            if (!tempFile.renameTo(finalFile)) {
+              tempFile.copyTo(finalFile, overwrite = true)
+              tempFile.delete()
+            }
+            finalFile
+          }
+
+        if (attemptResult.isSuccess) {
+          return@withContext attemptResult
+        }
+        if (tempFile.exists()) tempFile.delete()
+        lastError = attemptResult.exceptionOrNull()
+        if (cancelled.get() || lastError is InterruptedException) {
+          return@withContext Result.failure(lastError ?: InterruptedException("已取消下载"))
+        }
+      }
+
+      Result.failure(lastError ?: IllegalStateException("下载安装包失败，请检查网络连接"))
     }
 
   private fun evaluateRelease(
@@ -221,8 +343,8 @@ object AppUpdateManager {
     val conn =
       (URL(urlStr).openConnection() as HttpURLConnection).apply {
         instanceFollowRedirects = false
-        connectTimeout = 10_000
-        readTimeout = 12_000
+        connectTimeout = 5_000
+        readTimeout = 7_000
         setRequestProperty("User-Agent", "LanCamTV/$currentVersionName")
       }
     val code = conn.responseCode
@@ -236,80 +358,6 @@ object AppUpdateManager {
     }
     return conn
   }
-
-  suspend fun downloadApk(
-    context: Context,
-    release: ReleaseInfo,
-    mirrorPrefix: String = "",
-    githubToken: String = "",
-    cancelled: AtomicBoolean = AtomicBoolean(false),
-    onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit,
-  ): Result<File> =
-    withContext(Dispatchers.IO) {
-      val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
-      val tempFile = File(updatesDir, "LanCamTV-update.apk.tmp")
-      val finalFile = File(updatesDir, "LanCamTV-update.apk")
-      runCatching {
-        if (tempFile.exists()) tempFile.delete()
-        val cleanToken = githubToken.trim()
-        val useApiAsset = cleanToken.isNotEmpty() && release.assetApiUrl.isNotBlank()
-        val initialUrl =
-          if (useApiAsset) {
-            release.assetApiUrl
-          } else {
-            applyMirrorPrefix(release.apkDownloadUrl, mirrorPrefix)
-          }
-
-        val conn = openDownloadConnection(initialUrl, useApiAsset, cleanToken)
-        try {
-          val code = conn.responseCode
-          if (code !in 200..299) {
-            throw IllegalStateException("下载安装包失败 (HTTP $code)")
-          }
-          val totalBytes =
-            conn.contentLengthLong.takeIf { it > 0L } ?: release.assetSizeBytes.coerceAtLeast(0L)
-
-          conn.inputStream.use { input ->
-            FileOutputStream(tempFile).use { output ->
-              val buffer = ByteArray(16 * 1024)
-              var downloaded = 0L
-              var lastNotifyAt = 0L
-              while (true) {
-                coroutineContext.ensureActive()
-                if (cancelled.get()) {
-                  throw InterruptedException("已取消下载")
-                }
-                val read = input.read(buffer)
-                if (read == -1) break
-                output.write(buffer, 0, read)
-                downloaded += read
-                val now = System.currentTimeMillis()
-                if (now - lastNotifyAt >= 120L || (totalBytes > 0L && downloaded >= totalBytes)) {
-                  lastNotifyAt = now
-                  onProgress(downloaded, totalBytes)
-                }
-              }
-              output.flush()
-            }
-          }
-        } finally {
-          conn.disconnect()
-        }
-
-        if (!tempFile.exists() || tempFile.length() < 1024L || !hasZipMagic(tempFile)) {
-          tempFile.delete()
-          throw IllegalStateException("下载的 APK 文件无效或损坏，请检查网络或代理设置")
-        }
-        if (finalFile.exists()) finalFile.delete()
-        if (!tempFile.renameTo(finalFile)) {
-          tempFile.copyTo(finalFile, overwrite = true)
-          tempFile.delete()
-        }
-        finalFile
-      }.onFailure {
-        if (tempFile.exists()) tempFile.delete()
-      }
-    }
 
   fun canInstallPackages(context: Context): Boolean {
     return Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
