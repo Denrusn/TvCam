@@ -358,7 +358,12 @@ class MonitorViewModel(application: Application) : AndroidViewModel(application)
         _updateState.value = UpdateUiState.Checking
       }
       val settings = settingsRepository.settingsFlow.first()
-      when (val result = AppUpdateManager.checkForUpdate(githubToken = settings.updateAuthToken)) {
+      val result =
+        AppUpdateManager.checkForUpdate(
+          mirrorPrefix = settings.updateMirrorPrefix,
+          githubToken = settings.updateAuthToken,
+        )
+      when (result) {
         is UpdateCheckResult.UpdateAvailable -> {
           if (manual || result.release.tagName != ignoredUpdateTag) {
             _updateState.value = UpdateUiState.Available(result.release)

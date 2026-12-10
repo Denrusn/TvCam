@@ -93,6 +93,31 @@ jobs:
             echo "### 安装说明"
             echo "- 支持在电视端 App「设置 → 检查更新」直接自动下载覆盖安装，或下载 \`${APK_NAME}\` 安装包。"
           } > dist/release-notes.md
+          python3 - <<'PY'
+          import json, os
+          apk_name = f"LanCamTV-v{os.environ['APP_VERSION_NAME']}.apk"
+          apk_path = os.path.join("dist", apk_name)
+          tag = os.environ["RELEASE_TAG"]
+          repo = os.environ["GITHUB_REPOSITORY"]
+          notes = open("dist/release-notes.md", encoding="utf-8").read()
+          clean_notes = "\n".join(
+              l for l in notes.splitlines()
+              if not (l.strip().startswith("<!--") and l.strip().endswith("-->"))
+          ).strip()
+          manifest = {
+              "tagName": tag,
+              "versionName": os.environ["APP_VERSION_NAME"],
+              "versionCode": int(os.environ["APP_VERSION_CODE"]),
+              "releaseName": f"局域网监控 TV {tag}",
+              "releaseNotes": clean_notes,
+              "assetName": apk_name,
+              "assetSizeBytes": os.path.getsize(apk_path),
+              "apkDownloadUrl": f"https://github.com/{repo}/releases/download/{tag}/{apk_name}",
+              "htmlUrl": f"https://github.com/{repo}/releases/tag/{tag}",
+          }
+          with open("dist/update.json", "w", encoding="utf-8") as f:
+              json.dump(manifest, f, ensure_ascii=False, indent=2)
+          PY
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
@@ -107,14 +132,15 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           APK_PATH="dist/LanCamTV-v${APP_VERSION_NAME}.apk"
+          META_PATH="dist/update.json"
           if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
-            gh release upload "${RELEASE_TAG}" "${APK_PATH}" --clobber
+            gh release upload "${RELEASE_TAG}" "${APK_PATH}" "${META_PATH}" --clobber
             gh release edit "${RELEASE_TAG}" \
               --title "局域网监控 TV v${APP_VERSION_NAME}" \
               --notes-file dist/release-notes.md \
               --latest
           else
-            gh release create "${RELEASE_TAG}" "${APK_PATH}" \
+            gh release create "${RELEASE_TAG}" "${APK_PATH}" "${META_PATH}" \
               --target "${GITHUB_SHA}" \
               --title "局域网监控 TV v${APP_VERSION_NAME}" \
               --notes-file dist/release-notes.md \

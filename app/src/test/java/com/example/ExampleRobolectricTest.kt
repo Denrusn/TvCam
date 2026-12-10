@@ -289,5 +289,23 @@ class ExampleRobolectricTest {
     val noCodeRelease = release.copy(versionCode = null, versionName = "1.2.0")
     assertTrue(AppUpdateManager.isNewerVersion(noCodeRelease, currentVersionCode = 999, currentVersionName = "1.0.12"))
     assertTrue(!AppUpdateManager.isNewerVersion(noCodeRelease, currentVersionCode = 999, currentVersionName = "1.2.0"))
+
+    val manifestJson =
+      """
+      {
+        "tagName": "v1.0.13",
+        "versionName": "1.0.13",
+        "versionCode": 113,
+        "releaseName": "局域网监控 TV v1.0.13",
+        "releaseNotes": "修复若干问题",
+        "assetName": "LanCamTV-v1.0.13.apk",
+        "assetSizeBytes": 22000000,
+        "apkDownloadUrl": "https://github.com/Denrusn/TvCam/releases/download/v1.0.13/LanCamTV-v1.0.13.apk"
+      }
+      """.trimIndent()
+    val parsedManifest = AppUpdateManager.parseUpdateManifestJson(manifestJson)
+    assertNotNull(parsedManifest)
+    assertEquals(113, parsedManifest!!.versionCode)
+    assertTrue(AppUpdateManager.isNewerVersion(parsedManifest, 112, "1.0.12"))
   }
 }

@@ -73,18 +73,32 @@ sealed interface UpdateUiState {
 object AppUpdateManager {
 
   const val DEFAULT_RELEASES_API = "https://api.github.com/repos/Denrusn/TvCam/releases/latest"
+  const val DEFAULT_UPDATE_MANIFEST_URL =
+    "https://github.com/Denrusn/TvCam/releases/latest/download/update.json"
+  const val DEFAULT_WEB_LATEST_URL = "https://github.com/Denrusn/TvCam/releases/latest"
 
   private val VERSION_CODE_REGEX = Regex("""versionCode\s*[:=]\s*(\d+)""", RegexOption.IGNORE_CASE)
 
   suspend fun checkForUpdate(
     apiUrl: String = DEFAULT_RELEASES_API,
+    mirrorPrefix: String = "",
     githubToken: String = "",
     currentVersionCode: Int = BuildConfig.VERSION_CODE,
     currentVersionName: String = BuildConfig.VERSION_NAME,
   ): UpdateCheckResult =
     withContext(Dispatchers.IO) {
-      val targetUrl = apiUrl.trim().ifBlank { DEFAULT_RELEASES_API }
       val cleanToken = githubToken.trim()
+
+      // For public repos without a token, prefer update.json from releases/latest/download
+      // to completely bypass api.github.com unauthenticated 60 req/hr IP rate limits.
+      if (cleanToken.isEmpty() && apiUrl == DEFAULT_RELEASES_API) {
+        val manifestResult = checkViaManifest(mirrorPrefix, currentVersionName)
+        if (manifestResult != null) {
+          return@withContext evaluateRelease(manifestResult, currentVersionCode, currentVersionName)
+        }
+      }
+
+      val targetUrl = apiUrl.trim().ifBlank { DEFAULT_RELEASES_API }
       var conn: HttpURLConnection? = null
       try {
         conn =
@@ -100,34 +114,128 @@ object AppUpdateManager {
           }
 
         val code = conn.responseCode
+        if (code in 200..299) {
+          val bodyText = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+          val release =
+            parseReleaseJson(bodyText)
+              ?: return@withContext UpdateCheckResult.Error("远端 Release 中未找到可安装的 APK 文件")
+          return@withContext evaluateRelease(release, currentVersionCode, currentVersionName)
+        }
+
+        // Fallback to web redirect check when GitHub API rate-limits (403/429)
+        if (code == 403 || code == 429) {
+          val redirectRelease = checkViaWebRedirect(mirrorPrefix, currentVersionName)
+          if (redirectRelease != null) {
+            return@withContext evaluateRelease(redirectRelease, currentVersionCode, currentVersionName)
+          }
+        }
+
         if (code == 404) {
           return@withContext UpdateCheckResult.Error(
             "未检测到可用 Release（若 GitHub 仓库为私有，请将其设为公开或在设置/网页端配置访问令牌）"
           )
         }
-        if (code == 401 || code == 403) {
-          return@withContext UpdateCheckResult.Error("GitHub 接口访问受限或令牌无效 (HTTP $code)")
-        }
-        if (code !in 200..299) {
-          return@withContext UpdateCheckResult.Error("检查更新失败 (HTTP $code)")
-        }
-
-        val bodyText = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-        val release =
-          parseReleaseJson(bodyText)
-            ?: return@withContext UpdateCheckResult.Error("远端 Release 中未找到可安装的 APK 文件")
-
-        if (isNewerVersion(release, currentVersionCode, currentVersionName)) {
-          UpdateCheckResult.UpdateAvailable(release)
-        } else {
-          UpdateCheckResult.UpToDate(currentVersionName, currentVersionCode)
-        }
+        UpdateCheckResult.Error("检查更新失败 (HTTP $code)")
       } catch (e: Exception) {
-        UpdateCheckResult.Error("检查更新网络异常: ${e.message ?: "请检查网络连接"}")
+        val fallback = checkViaWebRedirect(mirrorPrefix, currentVersionName)
+        if (fallback != null) {
+          evaluateRelease(fallback, currentVersionCode, currentVersionName)
+        } else {
+          UpdateCheckResult.Error("检查更新网络异常: ${e.message ?: "请检查网络连接"}")
+        }
       } finally {
         conn?.disconnect()
       }
     }
+
+  private fun evaluateRelease(
+    release: ReleaseInfo,
+    currentVersionCode: Int,
+    currentVersionName: String,
+  ): UpdateCheckResult {
+    return if (isNewerVersion(release, currentVersionCode, currentVersionName)) {
+      UpdateCheckResult.UpdateAvailable(release)
+    } else {
+      UpdateCheckResult.UpToDate(currentVersionName, currentVersionCode)
+    }
+  }
+
+  private fun checkViaManifest(mirrorPrefix: String, currentVersionName: String): ReleaseInfo? {
+    return runCatching {
+      val url = applyMirrorPrefix(DEFAULT_UPDATE_MANIFEST_URL, mirrorPrefix)
+      val conn = openSimpleGetConnection(url, currentVersionName)
+      try {
+        if (conn.responseCode in 200..299) {
+          val text = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+          parseUpdateManifestJson(text)
+        } else {
+          null
+        }
+      } finally {
+        conn.disconnect()
+      }
+    }.getOrNull()
+  }
+
+  private fun checkViaWebRedirect(mirrorPrefix: String, currentVersionName: String): ReleaseInfo? {
+    return runCatching {
+      val url = applyMirrorPrefix(DEFAULT_WEB_LATEST_URL, mirrorPrefix)
+      val conn =
+        (URL(url).openConnection() as HttpURLConnection).apply {
+          instanceFollowRedirects = false
+          connectTimeout = 10_000
+          readTimeout = 10_000
+          setRequestProperty("User-Agent", "LanCamTV/$currentVersionName")
+        }
+      try {
+        val code = conn.responseCode
+        val location = conn.getHeaderField("Location") ?: return null
+        if (code !in listOf(301, 302, 303, 307, 308)) return null
+        val tag = location.substringAfterLast("/tag/").substringBefore("?").trim()
+        if (tag.isEmpty()) return null
+        val versionName = tag.removePrefix("v").removePrefix("V").trim().ifEmpty { tag }
+        val apkName = "LanCamTV-v$versionName.apk"
+        ReleaseInfo(
+          tagName = tag,
+          versionName = versionName,
+          versionCode = null,
+          releaseName = "局域网监控 TV $tag",
+          releaseNotes = "检测到新版本 $tag，点击立即更新下载安装。",
+          apkDownloadUrl = "https://github.com/Denrusn/TvCam/releases/download/$tag/$apkName",
+          assetApiUrl = "",
+          assetName = apkName,
+          assetSizeBytes = 0L,
+          htmlUrl = "https://github.com/Denrusn/TvCam/releases/tag/$tag",
+        )
+      } finally {
+        conn.disconnect()
+      }
+    }.getOrNull()
+  }
+
+  private fun openSimpleGetConnection(
+    urlStr: String,
+    currentVersionName: String,
+    redirectsLeft: Int = 5,
+  ): HttpURLConnection {
+    val conn =
+      (URL(urlStr).openConnection() as HttpURLConnection).apply {
+        instanceFollowRedirects = false
+        connectTimeout = 10_000
+        readTimeout = 12_000
+        setRequestProperty("User-Agent", "LanCamTV/$currentVersionName")
+      }
+    val code = conn.responseCode
+    if (code in listOf(301, 302, 303, 307, 308)) {
+      val location = conn.getHeaderField("Location")
+      conn.disconnect()
+      if (location.isNullOrBlank() || redirectsLeft <= 0) {
+        throw IllegalStateException("重定向失败")
+      }
+      return openSimpleGetConnection(location, currentVersionName, redirectsLeft - 1)
+    }
+    return conn
+  }
 
   suspend fun downloadApk(
     context: Context,
@@ -269,6 +377,30 @@ object AppUpdateManager {
       assetName = picked.optString("name", "update.apk"),
       assetSizeBytes = picked.optLong("size", 0L),
       htmlUrl = htmlUrl,
+    )
+  }
+
+  fun parseUpdateManifestJson(jsonText: String): ReleaseInfo? {
+    val json = runCatching { JSONObject(jsonText) }.getOrNull() ?: return null
+    val tagName = json.optString("tagName", "").trim()
+    val downloadUrl = json.optString("apkDownloadUrl", "").trim()
+    if (tagName.isEmpty() || downloadUrl.isEmpty()) return null
+    val versionName =
+      json.optString("versionName", "").trim().ifEmpty {
+        tagName.removePrefix("v").removePrefix("V").trim()
+      }
+    val versionCode = if (json.has("versionCode")) json.optInt("versionCode", -1).takeIf { it > 0 } else null
+    return ReleaseInfo(
+      tagName = tagName,
+      versionName = versionName,
+      versionCode = versionCode,
+      releaseName = json.optString("releaseName", tagName).trim().ifEmpty { tagName },
+      releaseNotes = json.optString("releaseNotes", "").trim().ifEmpty { "常规功能优化与问题修复" },
+      apkDownloadUrl = downloadUrl,
+      assetApiUrl = "",
+      assetName = json.optString("assetName", "update.apk"),
+      assetSizeBytes = json.optLong("assetSizeBytes", 0L),
+      htmlUrl = json.optString("htmlUrl", ""),
     )
   }
 
