@@ -233,7 +233,7 @@ fun SettingsOverlay(
           horizontalArrangement = Arrangement.spacedBy(8.dp),
           verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          listOf(8080, 8088, 8888, 9090).forEach { port ->
+          listOf(18680, 18688, 28680, 38680).forEach { port ->
             TvActionButton(
               onClick = { onSelectServerPort(port) },
               selected = settings.serverPort == port,

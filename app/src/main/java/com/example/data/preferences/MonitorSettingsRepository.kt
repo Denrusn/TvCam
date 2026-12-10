@@ -28,7 +28,7 @@ data class MonitorSettings(
   val showOsdOverlay: Boolean = true,
   val showClockHud: Boolean = true,
   val serverEnabled: Boolean = true,
-  val serverPort: Int = 8080,
+  val serverPort: Int = 18680,
   val accessPin: String = "",
 )
 
@@ -62,7 +62,7 @@ class MonitorSettingsRepository(private val context: Context) {
         showOsdOverlay = prefs[Keys.SHOW_OSD_OVERLAY] ?: true,
         showClockHud = prefs[Keys.SHOW_CLOCK_HUD] ?: true,
         serverEnabled = prefs[Keys.SERVER_ENABLED] ?: true,
-        serverPort = (prefs[Keys.SERVER_PORT] ?: 8080).coerceIn(1024, 65535),
+        serverPort = (prefs[Keys.SERVER_PORT] ?: 18680).coerceIn(1024, 65535),
         accessPin = prefs[Keys.ACCESS_PIN] ?: "",
       )
     }

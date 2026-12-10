@@ -92,7 +92,8 @@ class ExampleRobolectricTest {
 
   @Test
   fun `qr code generator builds bitmap for lan url`() = runTest {
-    val bmp = QrCodeGenerator.generateQrBitmap("http://192.168.1.88:8080", 256)
+    assertEquals(18680, MonitorSettings().serverPort)
+    val bmp = QrCodeGenerator.generateQrBitmap("http://192.168.1.88:18680", 256)
     assertNotNull(bmp)
     assertEquals(256, bmp!!.width)
     assertEquals(256, bmp.height)

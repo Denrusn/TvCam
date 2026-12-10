@@ -12,7 +12,7 @@ import kotlinx.coroutines.launch
 
 data class LanServerUiState(
   val isRunning: Boolean = false,
-  val activePort: Int = 8080,
+  val activePort: Int = 18680,
   val interfaces: List<LanInterfaceInfo> = emptyList(),
   val selectedInterfaceIndex: Int = 0,
   val qrBitmap: Bitmap? = null,
@@ -36,7 +36,7 @@ class LanServerManager(
   val state: StateFlow<LanServerUiState> = _state.asStateFlow()
 
   @Synchronized
-  fun start(preferredPort: Int = 8080) {
+  fun start(preferredPort: Int = 18680) {
     stop()
     val candidates = (preferredPort..(preferredPort + 10)).toList()
     var startedServer: LanConfigServer? = null
