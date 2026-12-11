@@ -45,8 +45,10 @@ import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.ControlCamera
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Radar
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Tune
@@ -89,9 +91,17 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.local.CameraEntity
+import com.example.data.preferences.MonitorSettings
+import com.example.floating.FloatingWindowHelper
+import com.example.floating.FloatingWindowRuntimeState
+import com.example.model.FloatingCorner
+import com.example.model.FloatingWindowSize
 import com.example.model.GridLayoutMode
 import com.example.onvif.OnvifPreset
 import com.example.ui.MonitorOverlay
@@ -103,6 +113,7 @@ import com.example.ui.player.CameraGridBoard
 import com.example.ui.player.FullscreenBackAction
 import com.example.ui.player.FullscreenHudState
 import com.example.ui.player.HeadlessStreamHost
+import com.example.ui.theme.AmberWarn
 import com.example.ui.theme.EmeraldLive
 import com.example.update.UpdateUiState
 import java.text.SimpleDateFormat
@@ -111,20 +122,44 @@ import java.util.Locale
 import kotlinx.coroutines.delay
 
 @Composable
-fun MonitorHomeScreen(viewModel: MonitorViewModel) {
+fun MonitorHomeScreen(
+  viewModel: MonitorViewModel,
+  isInPipMode: Boolean = false,
+) {
   val state by viewModel.uiState.collectAsStateWithLifecycle()
   val updateState by viewModel.updateState.collectAsStateWithLifecycle()
   val onvifState by viewModel.onvifState.collectAsStateWithLifecycle()
+  val floatingState by viewModel.floatingWindowState.collectAsStateWithLifecycle()
   val context = LocalContext.current
+  val lifecycleOwner = LocalLifecycleOwner.current
   val snackbarHostState = remember { SnackbarHostState() }
   var showQuickAddDialog by remember { mutableStateOf(false) }
   var hudState by remember { mutableStateOf(FullscreenHudState.initial()) }
+  var hasOverlayPermission by remember { mutableStateOf(FloatingWindowHelper.canDrawOverlays(context)) }
+  var pendingFloatingCamera by remember { mutableStateOf<CameraEntity?>(null) }
+
+  DisposableEffect(lifecycleOwner) {
+    val observer = LifecycleEventObserver { _, event ->
+      if (event == Lifecycle.Event.ON_RESUME) {
+        val granted = FloatingWindowHelper.canDrawOverlays(context)
+        hasOverlayPermission = granted
+        val pending = pendingFloatingCamera
+        if (granted && pending != null) {
+          pendingFloatingCamera = null
+          viewModel.startFloatingWindow(pending)
+        }
+      }
+    }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
 
   val hudPrimaryFocusRequester = remember { FocusRequester() }
   val showHudPillRequester = remember { FocusRequester() }
   val fullscreenTileRequester = remember { FocusRequester() }
   val backToGridRequester = remember { FocusRequester() }
   val ptzUpButtonRequester = remember { FocusRequester() }
+  val floatingPanelPrimaryRequester = remember { FocusRequester() }
 
   var prevHudVisible by remember { mutableStateOf(state.isHudVisible) }
   var prevFocusedCameraId by remember { mutableStateOf<Long?>(null) }
@@ -151,7 +186,7 @@ fun MonitorHomeScreen(viewModel: MonitorViewModel) {
         nextHud = nextHud.onClosePtz(now)
       }
       hudState = nextHud
-      if (!nextHud.isControlsFocused && !nextHud.isPtzOpen && state.activeOverlay == MonitorOverlay.NONE) {
+      if (!nextHud.isControlsFocused && !nextHud.isPtzOpen && !nextHud.isFloatingPanelOpen && state.activeOverlay == MonitorOverlay.NONE) {
         delay(40)
         runCatching { fullscreenTileRequester.requestFocus() }
       }
@@ -170,6 +205,8 @@ fun MonitorHomeScreen(viewModel: MonitorViewModel) {
     hudState.isControlsFocused,
     hudState.isPtzFocused,
     hudState.isPtzOpen,
+    hudState.isFloatingPanelFocused,
+    hudState.isFloatingPanelOpen,
   ) {
     if (
       state.focusedCameraId != null &&
@@ -270,6 +307,9 @@ fun MonitorHomeScreen(viewModel: MonitorViewModel) {
       hudState = nextHud
       when (action) {
         FullscreenBackAction.CLOSE_PTZ -> {
+          runCatching { backToGridRequester.requestFocus() }
+        }
+        FullscreenBackAction.CLOSE_FLOATING_PANEL -> {
           runCatching { backToGridRequester.requestFocus() }
         }
         FullscreenBackAction.EXIT_FULLSCREEN -> {
@@ -375,8 +415,8 @@ fun MonitorHomeScreen(viewModel: MonitorViewModel) {
             onEmptySlotClick = { showQuickAddDialog = true },
             fullscreenTileFocusRequester = fullscreenTileRequester,
             fullscreenControlsFocusRequester = backToGridRequester,
-            showFullscreenOsd = hudState.isTopInfoVisible,
-            isFullscreenControlsVisible = hudState.isControlsVisible,
+            showFullscreenOsd = !isInPipMode && hudState.isTopInfoVisible,
+            isFullscreenControlsVisible = !isInPipMode && hudState.isControlsVisible,
             onFullscreenStepCamera = { delta ->
               hudState = hudState.onChannelSwitched(System.currentTimeMillis())
               viewModel.stepFocusedCamera(delta)
@@ -384,7 +424,7 @@ fun MonitorHomeScreen(viewModel: MonitorViewModel) {
             modifier = Modifier.fillMaxSize(),
           )
 
-          if (state.activeOverlay == MonitorOverlay.NONE) {
+          if (!isInPipMode && state.activeOverlay == MonitorOverlay.NONE) {
             AnimatedVisibility(
               visible = hudState.isPtzOpen && fullscreenCam != null && fullscreenCam.ptzSupported,
               enter = fadeIn(),
@@ -392,7 +432,7 @@ fun MonitorHomeScreen(viewModel: MonitorViewModel) {
               modifier =
                 Modifier.align(Alignment.CenterEnd)
                   .windowInsetsPadding(WindowInsets.safeDrawing)
-                  .padding(16.dp),
+                  .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 84.dp),
             ) {
               if (fullscreenCam != null) {
                 LaunchedEffect(fullscreenCam.id, hudState.isPtzOpen) {
@@ -430,6 +470,89 @@ fun MonitorHomeScreen(viewModel: MonitorViewModel) {
             }
 
             AnimatedVisibility(
+              visible = hudState.isFloatingPanelOpen && fullscreenCam != null,
+              enter = fadeIn(),
+              exit = fadeOut(),
+              modifier =
+                Modifier.align(Alignment.CenterEnd)
+                  .windowInsetsPadding(WindowInsets.safeDrawing)
+                  .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 84.dp),
+            ) {
+              if (fullscreenCam != null) {
+                LaunchedEffect(fullscreenCam.id, hudState.isFloatingPanelOpen) {
+                  if (hudState.isFloatingPanelOpen) {
+                    hasOverlayPermission = FloatingWindowHelper.canDrawOverlays(context)
+                    delay(40)
+                    runCatching { floatingPanelPrimaryRequester.requestFocus() }
+                  }
+                }
+                FullscreenFloatingPanel(
+                  camera = fullscreenCam,
+                  settings = state.settings,
+                  floatingState = floatingState,
+                  hasOverlayPermission = hasOverlayPermission,
+                  isPipSupported = FloatingWindowHelper.isPictureInPictureSupported(context),
+                  primaryFocusRequester = floatingPanelPrimaryRequester,
+                  onFocusChanged = { hasFocus ->
+                    hudState = hudState.onFloatingPanelFocusChanged(hasFocus, System.currentTimeMillis())
+                  },
+                  onStartOrSwitchFloating = {
+                    hudState = hudState.onControlsInteraction(System.currentTimeMillis())
+                    if (FloatingWindowHelper.canDrawOverlays(context)) {
+                      viewModel.startFloatingWindow(fullscreenCam)
+                    } else {
+                      pendingFloatingCamera = fullscreenCam
+                      runCatching {
+                        context.startActivity(FloatingWindowHelper.createOverlayPermissionIntent(context))
+                      }.onFailure {
+                        pendingFloatingCamera = null
+                        viewModel.showMessage("当前电视系统不支持系统悬浮窗授权，可尝试使用下方的系统画中画 (PiP)")
+                      }
+                    }
+                  },
+                  onStopFloating = {
+                    hudState = hudState.onControlsInteraction(System.currentTimeMillis())
+                    viewModel.stopFloatingWindow()
+                  },
+                  onEnterPip = {
+                    val activity = context as? Activity
+                    if (activity == null || !FloatingWindowHelper.enterPictureInPicture(activity)) {
+                      viewModel.showMessage("当前设备暂不支持系统画中画模式")
+                    }
+                  },
+                  onSelectCorner = { corner ->
+                    hudState = hudState.onControlsInteraction(System.currentTimeMillis())
+                    viewModel.setFloatingCorner(corner)
+                  },
+                  onSelectSize = { size ->
+                    hudState = hudState.onControlsInteraction(System.currentTimeMillis())
+                    viewModel.setFloatingWindowSize(size)
+                  },
+                  onSelectOpacity = { opacity ->
+                    hudState = hudState.onControlsInteraction(System.currentTimeMillis())
+                    viewModel.setFloatingOpacityPercent(opacity)
+                  },
+                  onToggleMuted = { muted ->
+                    hudState = hudState.onControlsInteraction(System.currentTimeMillis())
+                    viewModel.setFloatingMuted(muted)
+                  },
+                  onToggleOsd = { show ->
+                    hudState = hudState.onControlsInteraction(System.currentTimeMillis())
+                    viewModel.setFloatingShowOsd(show)
+                  },
+                  onToggleSubStream = { useSub ->
+                    hudState = hudState.onControlsInteraction(System.currentTimeMillis())
+                    viewModel.setFloatingUseSubStream(useSub)
+                  },
+                  onClose = {
+                    hudState = hudState.onCloseFloatingPanel(System.currentTimeMillis())
+                    runCatching { backToGridRequester.requestFocus() }
+                  },
+                )
+              }
+            }
+
+            AnimatedVisibility(
               visible = hudState.isControlsVisible,
               enter = fadeIn(),
               exit = fadeOut(),
@@ -438,14 +561,21 @@ fun MonitorHomeScreen(viewModel: MonitorViewModel) {
                   .windowInsetsPadding(WindowInsets.safeDrawing)
                   .padding(16.dp),
             ) {
+              val isCurrentFloating =
+                floatingState.isRunning && floatingState.cameraId == fullscreenCam?.id
               FullscreenCameraControls(
                 ptzSupported = fullscreenCam?.ptzSupported == true,
                 isPtzOpen = hudState.isPtzOpen,
+                isFloatingPanelOpen = hudState.isFloatingPanelOpen,
+                isCurrentCameraFloating = isCurrentFloating,
                 onControlsFocusChanged = { hasFocus ->
                   hudState = hudState.onControlsFocusChanged(hasFocus, System.currentTimeMillis())
                 },
                 onTogglePtz = {
                   hudState = hudState.onTogglePtz(System.currentTimeMillis())
+                },
+                onToggleFloatingPanel = {
+                  hudState = hudState.onToggleFloatingPanel(System.currentTimeMillis())
                 },
                 onBackToGrid = { viewModel.setFocusedCamera(null) },
                 onPrevCamera = {
@@ -608,6 +738,12 @@ fun MonitorHomeScreen(viewModel: MonitorViewModel) {
               onToggleOsd = viewModel::setShowOsdOverlay,
               onToggleClock = viewModel::setShowClockHud,
               onSelectServerPort = viewModel::setServerPort,
+              onSelectFloatingCorner = viewModel::setFloatingCorner,
+              onSelectFloatingSize = viewModel::setFloatingWindowSize,
+              onSelectFloatingOpacity = viewModel::setFloatingOpacityPercent,
+              onToggleFloatingMuted = viewModel::setFloatingMuted,
+              onToggleFloatingOsd = viewModel::setFloatingShowOsd,
+              onToggleFloatingSubStream = viewModel::setFloatingUseSubStream,
               onToggleAutoCheckUpdate = viewModel::setAutoCheckUpdate,
               onSelectUpdateMirror = viewModel::setUpdateMirrorPrefix,
               onCheckUpdateNow = { viewModel.checkForUpdates(manual = true) },
@@ -688,7 +824,7 @@ private fun MonitorTopHudBar(
 
   Surface(
     shape = RoundedCornerShape(14.dp),
-    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
     tonalElevation = 6.dp,
     modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
   ) {
@@ -697,107 +833,134 @@ private fun MonitorTopHudBar(
       horizontalArrangement = Arrangement.SpaceBetween,
       verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      // Left: Brand + Clock + Grid switcher pills
-      FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+      // Group 1: Brand + Live Count + Clock
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.align(Alignment.CenterVertically),
       ) {
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          modifier = Modifier.padding(end = 6.dp).align(Alignment.CenterVertically),
-        ) {
-          Icon(
-            Icons.Filled.GridView,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(20.dp),
+        Icon(
+          Icons.Filled.GridView,
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.primary,
+          modifier = Modifier.size(20.dp),
+        )
+        Spacer(Modifier.width(6.dp))
+        Column {
+          Text(
+            text = "局域网监控 (${state.enabledCameras.size}路)",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
           )
-          Spacer(Modifier.width(6.dp))
-          Column {
+          if (state.settings.showClockHud && clockText.isNotEmpty()) {
             Text(
-              text = "局域网监控 (${state.enabledCameras.size}路)",
-              style = MaterialTheme.typography.titleMedium,
-              fontWeight = FontWeight.Bold,
+              text = clockText,
+              style = MaterialTheme.typography.labelMedium,
+              fontFamily = FontFamily.Monospace,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (state.settings.showClockHud && clockText.isNotEmpty()) {
-              Text(
-                text = clockText,
-                style = MaterialTheme.typography.labelMedium,
-                fontFamily = FontFamily.Monospace,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-            }
-          }
-        }
-
-        GridLayoutMode.entries.forEach { mode ->
-          TvActionButton(
-            onClick = { onSelectGrid(mode) },
-            selected = state.settings.gridMode == mode,
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-            modifier = Modifier.testTag("hud_grid_${mode.code}"),
-          ) {
-            Text(mode.shortLabel, style = MaterialTheme.typography.labelMedium)
           }
         }
       }
 
-      // Right: Paging + QR + Manager + Settings + Hide
+      // Group 2: Layout Switcher Pill Container
+      Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+        modifier = Modifier.align(Alignment.CenterVertically),
+      ) {
+        FlowRow(
+          modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+          horizontalArrangement = Arrangement.spacedBy(4.dp),
+          verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+          Text(
+            text = "布局",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.align(Alignment.CenterVertically).padding(horizontal = 4.dp),
+          )
+          GridLayoutMode.entries.forEach { mode ->
+            TvActionButton(
+              onClick = { onSelectGrid(mode) },
+              selected = state.settings.gridMode == mode,
+              contentPadding = PaddingValues(horizontal = 9.dp, vertical = 5.dp),
+              modifier = Modifier.testTag("hud_grid_${mode.code}"),
+            ) {
+              Text(mode.shortLabel, style = MaterialTheme.typography.labelMedium)
+            }
+          }
+        }
+      }
+
+      // Group 3: Paging + App Menus
       FlowRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.align(Alignment.CenterVertically),
       ) {
         if (state.totalPages > 1) {
-          TvActionButton(
-            onClick = onPrevPage,
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-            modifier = Modifier.testTag("hud_prev_page"),
+          Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
           ) {
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "上一页")
+            Row(
+              modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+              TvActionButton(
+                onClick = onPrevPage,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
+                modifier = Modifier.testTag("hud_prev_page"),
+              ) {
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "上一页")
+              }
+              Text(
+                text = "第 ${state.currentPage + 1}/${state.totalPages} 页",
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.padding(horizontal = 4.dp),
+              )
+              TvActionButton(
+                onClick = onNextPage,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
+                modifier = Modifier.testTag("hud_next_page"),
+              ) {
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "下一页")
+              }
+            }
           }
-          Text(
-            text = "${state.currentPage + 1}/${state.totalPages}",
-            style = MaterialTheme.typography.labelMedium,
-            modifier = Modifier.align(Alignment.CenterVertically).padding(horizontal = 4.dp),
-          )
-          TvActionButton(
-            onClick = onNextPage,
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-            modifier = Modifier.testTag("hud_next_page"),
-          ) {
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "下一页")
-          }
+        }
+
+        TvActionButton(
+          onClick = onOpenManager,
+          contentPadding = PaddingValues(horizontal = 11.dp, vertical = 6.dp),
+          modifier = Modifier.testTag("hud_manager_button"),
+        ) {
+          Icon(Icons.Filled.Tune, contentDescription = null, modifier = Modifier.size(17.dp))
+          Spacer(Modifier.width(4.dp))
+          Text("摄像头管理", style = MaterialTheme.typography.labelMedium)
         }
 
         TvActionButton(
           onClick = onOpenQr,
           selected = state.lanServer.isRunning,
-          contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+          contentPadding = PaddingValues(horizontal = 11.dp, vertical = 6.dp),
           modifier = Modifier.focusRequester(primaryFocusRequester).testTag("hud_qr_button"),
         ) {
-          Icon(Icons.Filled.QrCode2, contentDescription = null, modifier = Modifier.size(18.dp))
+          Icon(Icons.Filled.QrCode2, contentDescription = null, modifier = Modifier.size(17.dp))
           Spacer(Modifier.width(4.dp))
-          Text("扫码配置", style = MaterialTheme.typography.labelMedium)
-        }
-
-        TvActionButton(
-          onClick = onOpenManager,
-          contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-          modifier = Modifier.testTag("hud_manager_button"),
-        ) {
-          Icon(Icons.Filled.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
-          Spacer(Modifier.width(4.dp))
-          Text("管理排序", style = MaterialTheme.typography.labelMedium)
+          Text("手机扫码", style = MaterialTheme.typography.labelMedium)
         }
 
         TvActionButton(
           onClick = onOpenSettings,
-          contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+          contentPadding = PaddingValues(horizontal = 11.dp, vertical = 6.dp),
           modifier = Modifier.testTag("hud_settings_button"),
         ) {
-          Icon(Icons.Filled.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
+          Icon(Icons.Filled.Settings, contentDescription = null, modifier = Modifier.size(17.dp))
           Spacer(Modifier.width(4.dp))
-          Text("设置", style = MaterialTheme.typography.labelMedium)
+          Text("系统设置", style = MaterialTheme.typography.labelMedium)
         }
 
         TvActionButton(
@@ -805,7 +968,7 @@ private fun MonitorTopHudBar(
           contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
           modifier = Modifier.testTag("hud_hide_button"),
         ) {
-          Icon(Icons.Filled.VisibilityOff, contentDescription = "隐藏工具栏", modifier = Modifier.size(18.dp))
+          Icon(Icons.Filled.VisibilityOff, contentDescription = "隐藏菜单栏", modifier = Modifier.size(17.dp))
         }
       }
     }
@@ -912,12 +1075,279 @@ private fun FullscreenPtzPanel(
   }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FullscreenFloatingPanel(
+  camera: CameraEntity,
+  settings: MonitorSettings,
+  floatingState: FloatingWindowRuntimeState,
+  hasOverlayPermission: Boolean,
+  isPipSupported: Boolean,
+  primaryFocusRequester: FocusRequester,
+  onFocusChanged: (Boolean) -> Unit,
+  onStartOrSwitchFloating: () -> Unit,
+  onStopFloating: () -> Unit,
+  onEnterPip: () -> Unit,
+  onSelectCorner: (FloatingCorner) -> Unit,
+  onSelectSize: (FloatingWindowSize) -> Unit,
+  onSelectOpacity: (Int) -> Unit,
+  onToggleMuted: (Boolean) -> Unit,
+  onToggleOsd: (Boolean) -> Unit,
+  onToggleSubStream: (Boolean) -> Unit,
+  onClose: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val isThisCameraFloating = floatingState.isRunning && floatingState.cameraId == camera.id
+  Surface(
+    shape = RoundedCornerShape(16.dp),
+    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
+    modifier = modifier.widthIn(max = 360.dp).onFocusChanged { onFocusChanged(it.hasFocus) },
+  ) {
+    Column(
+      modifier = Modifier.padding(16.dp).verticalScroll(rememberScrollState()),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(
+          text = "悬浮窗监控设置",
+          style = MaterialTheme.typography.titleMedium,
+          fontWeight = FontWeight.Bold,
+        )
+        Surface(
+          shape = RoundedCornerShape(999.dp),
+          color =
+            if (isThisCameraFloating) EmeraldLive.copy(alpha = 0.2f)
+            else MaterialTheme.colorScheme.surfaceVariant,
+        ) {
+          Text(
+            text =
+              when {
+                isThisCameraFloating -> "当前画面悬浮中"
+                floatingState.isRunning -> "悬浮中: ${floatingState.cameraName}"
+                else -> "未开启"
+              },
+            style = MaterialTheme.typography.labelMedium,
+            color =
+              if (isThisCameraFloating) EmeraldLive
+              else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+          )
+        }
+      }
+
+      if (!hasOverlayPermission) {
+        Surface(
+          shape = RoundedCornerShape(10.dp),
+          color = AmberWarn.copy(alpha = 0.14f),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Row(
+            modifier = Modifier.padding(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Icon(
+              Icons.Filled.Security,
+              contentDescription = null,
+              tint = AmberWarn,
+              modifier = Modifier.size(18.dp),
+            )
+            Text(
+              text = "需先授予「显示在其他应用上层」权限，退出到电视桌面或其它应用时才能持续悬浮显示。",
+              style = MaterialTheme.typography.bodyMedium,
+              color = MaterialTheme.colorScheme.onSurface,
+            )
+          }
+        }
+      }
+
+      // Start / Switch / Stop buttons
+      FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        TvActionButton(
+          onClick = if (isThisCameraFloating) onStopFloating else onStartOrSwitchFloating,
+          selected = isThisCameraFloating,
+          modifier =
+            Modifier.focusRequester(primaryFocusRequester)
+              .testTag("fullscreen_toggle_floating_button"),
+        ) {
+          Icon(
+            Icons.Filled.PictureInPictureAlt,
+            contentDescription = null,
+            modifier = Modifier.size(17.dp),
+          )
+          Spacer(Modifier.width(6.dp))
+          Text(
+            text =
+              when {
+                isThisCameraFloating -> "关闭悬浮窗"
+                floatingState.isRunning -> "切换此画面悬浮"
+                !hasOverlayPermission -> "授权并开启悬浮窗"
+                else -> "开启悬浮窗"
+              },
+            style = MaterialTheme.typography.labelMedium,
+          )
+        }
+
+        if (floatingState.isRunning && !isThisCameraFloating) {
+          TvActionButton(
+            onClick = onStopFloating,
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+          ) {
+            Text("关闭现有悬浮窗", style = MaterialTheme.typography.labelMedium)
+          }
+        }
+
+        if (isPipSupported) {
+          TvActionButton(
+            onClick = onEnterPip,
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+            modifier = Modifier.testTag("fullscreen_enter_pip_button"),
+          ) {
+            Text("系统画中画 (PiP)", style = MaterialTheme.typography.labelMedium)
+          }
+        }
+      }
+
+      Text(
+        text = "悬浮位置（实时生效）",
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.primary,
+      )
+      FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        FloatingCorner.entries.forEach { corner ->
+          TvActionButton(
+            onClick = { onSelectCorner(corner) },
+            selected = settings.floatingCorner == corner,
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+            modifier = Modifier.testTag("floating_corner_${corner.code}"),
+          ) {
+            Text(corner.label, style = MaterialTheme.typography.labelMedium)
+          }
+        }
+      }
+
+      Text(
+        text = "窗口大小",
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.primary,
+      )
+      FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        FloatingWindowSize.entries.forEach { size ->
+          TvActionButton(
+            onClick = { onSelectSize(size) },
+            selected = settings.floatingWindowSize == size,
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+            modifier = Modifier.testTag("floating_size_${size.code}"),
+          ) {
+            Text(size.label, style = MaterialTheme.typography.labelMedium)
+          }
+        }
+      }
+
+      Text(
+        text = "透明度",
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.primary,
+      )
+      FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        listOf(100 to "100% 不透", 85 to "85%", 70 to "70%").forEach { (pct, label) ->
+          TvActionButton(
+            onClick = { onSelectOpacity(pct) },
+            selected = settings.floatingOpacityPercent == pct,
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+          ) {
+            Text(label, style = MaterialTheme.typography.labelMedium)
+          }
+        }
+      }
+
+      Text(
+        text = "声音、角标与码流",
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.primary,
+      )
+      FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        TvActionButton(
+          onClick = { onToggleMuted(!settings.floatingMuted) },
+          selected = !settings.floatingMuted,
+          contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+        ) {
+          Text(
+            if (settings.floatingMuted) "声音：静音" else "声音：开启",
+            style = MaterialTheme.typography.labelMedium,
+          )
+        }
+
+        TvActionButton(
+          onClick = { onToggleOsd(!settings.floatingShowOsd) },
+          selected = settings.floatingShowOsd,
+          contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+        ) {
+          Text(
+            if (settings.floatingShowOsd) "角标：显示名称" else "角标：隐藏",
+            style = MaterialTheme.typography.labelMedium,
+          )
+        }
+
+        if (camera.subRtspUrl.isNotBlank()) {
+          TvActionButton(
+            onClick = { onToggleSubStream(!settings.floatingUseSubStream) },
+            selected = settings.floatingUseSubStream,
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+          ) {
+            Text(
+              if (settings.floatingUseSubStream) "码流：子码流(省流)" else "码流：主码流(高清)",
+              style = MaterialTheme.typography.labelMedium,
+            )
+          }
+        }
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.End,
+      ) {
+        TvActionButton(
+          onClick = onClose,
+          contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+          modifier = Modifier.testTag("close_floating_panel_button"),
+        ) {
+          Text("收起设置", style = MaterialTheme.typography.labelMedium)
+        }
+      }
+    }
+  }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FullscreenCameraControls(
   ptzSupported: Boolean,
   isPtzOpen: Boolean,
+  isFloatingPanelOpen: Boolean,
+  isCurrentCameraFloating: Boolean,
   onControlsFocusChanged: (Boolean) -> Unit,
   onTogglePtz: () -> Unit,
+  onToggleFloatingPanel: () -> Unit,
   onBackToGrid: () -> Unit,
   onPrevCamera: () -> Unit,
   onNextCamera: () -> Unit,
@@ -930,10 +1360,10 @@ private fun FullscreenCameraControls(
     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
     modifier = modifier.onFocusChanged { onControlsFocusChanged(it.hasFocus) },
   ) {
-    Row(
+    FlowRow(
       modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
-      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
       TvActionButton(
         onClick = onBackToGrid,
@@ -960,6 +1390,21 @@ private fun FullscreenCameraControls(
       ) {
         Text("下一路")
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "下一个摄像头")
+      }
+      TvActionButton(
+        onClick = onToggleFloatingPanel,
+        selected = isFloatingPanelOpen || isCurrentCameraFloating,
+        modifier = Modifier.focusProperties { up = upToVideoRequester }.testTag("fullscreen_floating_button"),
+      ) {
+        Icon(Icons.Filled.PictureInPictureAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(4.dp))
+        Text(
+          when {
+            isFloatingPanelOpen -> "收起悬浮设置"
+            isCurrentCameraFloating -> "悬浮中 · 设置"
+            else -> "悬浮窗"
+          }
+        )
       }
       if (ptzSupported) {
         TvActionButton(

@@ -2,6 +2,7 @@ package com.example.ui.player
 
 enum class FullscreenBackAction {
   CLOSE_PTZ,
+  CLOSE_FLOATING_PANEL,
   EXIT_FULLSCREEN,
 }
 
@@ -9,8 +10,10 @@ data class FullscreenHudState(
   val isControlsVisible: Boolean = false,
   val isTopInfoVisible: Boolean = false,
   val isPtzOpen: Boolean = false,
+  val isFloatingPanelOpen: Boolean = false,
   val isControlsFocused: Boolean = false,
   val isPtzFocused: Boolean = false,
+  val isFloatingPanelFocused: Boolean = false,
   val hideControlsDeadlineMs: Long = 0L,
   val hideTopInfoDeadlineMs: Long = 0L,
 ) {
@@ -20,8 +23,10 @@ data class FullscreenHudState(
         isControlsVisible = false,
         isTopInfoVisible = false,
         isPtzOpen = false,
+        isFloatingPanelOpen = false,
         isControlsFocused = false,
         isPtzFocused = false,
+        isFloatingPanelFocused = false,
       )
     } else {
       val deadline = nowMs + CONTROLS_AUTO_HIDE_MS
@@ -68,6 +73,15 @@ data class FullscreenHudState(
     )
   }
 
+  fun onFloatingPanelFocusChanged(hasFocus: Boolean, nowMs: Long): FullscreenHudState {
+    val deadline = nowMs + CONTROLS_AUTO_HIDE_MS
+    return copy(
+      isFloatingPanelFocused = hasFocus,
+      hideControlsDeadlineMs = if (isControlsVisible) deadline else hideControlsDeadlineMs,
+      hideTopInfoDeadlineMs = if (isControlsVisible) deadline else hideTopInfoDeadlineMs,
+    )
+  }
+
   fun onControlsInteraction(nowMs: Long): FullscreenHudState {
     val deadline = nowMs + CONTROLS_AUTO_HIDE_MS
     return copy(
@@ -82,6 +96,8 @@ data class FullscreenHudState(
     return copy(
       isPtzOpen = nextOpen,
       isPtzFocused = if (nextOpen) isPtzFocused else false,
+      isFloatingPanelOpen = if (nextOpen) false else isFloatingPanelOpen,
+      isFloatingPanelFocused = if (nextOpen) false else isFloatingPanelFocused,
       isControlsVisible = true,
       isTopInfoVisible = true,
       hideControlsDeadlineMs = deadline,
@@ -99,16 +115,42 @@ data class FullscreenHudState(
     )
   }
 
+  fun onToggleFloatingPanel(nowMs: Long): FullscreenHudState {
+    val nextOpen = !isFloatingPanelOpen
+    val deadline = nowMs + CONTROLS_AUTO_HIDE_MS
+    return copy(
+      isFloatingPanelOpen = nextOpen,
+      isFloatingPanelFocused = if (nextOpen) isFloatingPanelFocused else false,
+      isPtzOpen = if (nextOpen) false else isPtzOpen,
+      isPtzFocused = if (nextOpen) false else isPtzFocused,
+      isControlsVisible = true,
+      isTopInfoVisible = true,
+      hideControlsDeadlineMs = deadline,
+      hideTopInfoDeadlineMs = deadline,
+    )
+  }
+
+  fun onCloseFloatingPanel(nowMs: Long): FullscreenHudState {
+    val deadline = nowMs + CONTROLS_AUTO_HIDE_MS
+    return copy(
+      isFloatingPanelOpen = false,
+      isFloatingPanelFocused = false,
+      hideControlsDeadlineMs = if (isControlsVisible) deadline else hideControlsDeadlineMs,
+      hideTopInfoDeadlineMs = if (isControlsVisible) deadline else hideTopInfoDeadlineMs,
+    )
+  }
+
   fun onBackPressed(nowMs: Long): Pair<FullscreenHudState, FullscreenBackAction> {
-    return if (isPtzOpen) {
-      onClosePtz(nowMs) to FullscreenBackAction.CLOSE_PTZ
-    } else {
-      this to FullscreenBackAction.EXIT_FULLSCREEN
+    return when {
+      isPtzOpen -> onClosePtz(nowMs) to FullscreenBackAction.CLOSE_PTZ
+      isFloatingPanelOpen -> onCloseFloatingPanel(nowMs) to FullscreenBackAction.CLOSE_FLOATING_PANEL
+      else -> this to FullscreenBackAction.EXIT_FULLSCREEN
     }
   }
 
   fun tick(nowMs: Long): FullscreenHudState {
-    val holdOpen = isControlsFocused || isPtzFocused || isPtzOpen
+    val holdOpen =
+      isControlsFocused || isPtzFocused || isPtzOpen || isFloatingPanelFocused || isFloatingPanelOpen
     var nextControls = isControlsVisible
     var nextTopInfo = isTopInfoVisible
 
@@ -117,7 +159,9 @@ data class FullscreenHudState(
       if (nowMs >= hideTopInfoDeadlineMs) {
         nextTopInfo = false
       }
-    } else if (nextTopInfo && !nextControls && !isPtzOpen && nowMs >= hideTopInfoDeadlineMs) {
+    } else if (
+      nextTopInfo && !nextControls && !isPtzOpen && !isFloatingPanelOpen && nowMs >= hideTopInfoDeadlineMs
+    ) {
       nextTopInfo = false
     }
 

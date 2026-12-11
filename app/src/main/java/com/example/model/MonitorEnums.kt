@@ -97,3 +97,32 @@ enum class StreamStatus(val code: Int) {
   LIVE(1),
   ERROR(2),
 }
+
+enum class FloatingCorner(val code: String, val label: String) {
+  TOP_LEFT("top_left", "左上角"),
+  TOP_RIGHT("top_right", "右上角"),
+  BOTTOM_LEFT("bottom_left", "左下角"),
+  BOTTOM_RIGHT("bottom_right", "右下角");
+
+  companion object {
+    fun fromCode(code: String?): FloatingCorner =
+      entries.firstOrNull { it.code.equals(code?.trim(), ignoreCase = true) } ?: TOP_RIGHT
+  }
+}
+
+enum class FloatingWindowSize(
+  val code: String,
+  val label: String,
+  val widthDp: Int,
+  val heightDp: Int,
+) {
+  SMALL("small", "小窗 (240×135)", 240, 135),
+  MEDIUM("medium", "中窗 (320×180)", 320, 180),
+  LARGE("large", "大窗 (420×236)", 420, 236);
+
+  companion object {
+    fun fromCode(code: String?): FloatingWindowSize =
+      entries.firstOrNull { it.code.equals(code?.trim(), ignoreCase = true) } ?: MEDIUM
+  }
+}
+

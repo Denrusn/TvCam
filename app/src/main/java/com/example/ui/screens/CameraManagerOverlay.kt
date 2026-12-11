@@ -115,25 +115,29 @@ fun CameraManagerOverlay(
         verticalArrangement = Arrangement.spacedBy(14.dp),
       ) {
         // Header
-        Row(
+        @OptIn(ExperimentalLayoutApi::class)
+        FlowRow(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
+          verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
           Column {
             Text(
-              text = "摄像头管理与排序 (${cameras.size})",
+              text = "摄像头列表与接入管理 (${cameras.size})",
               style = MaterialTheme.typography.titleLarge,
               fontWeight = FontWeight.Bold,
             )
             Text(
-              text = "排列顺序决定电视宫格展示位置，也可使用手机扫码快速配置",
+              text = "可手动添加、ONVIF 自动扫描或手机扫码导入，列表顺序即电视宫格顺序",
               style = MaterialTheme.typography.bodyMedium,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
           }
 
-          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
             TvActionButton(
               onClick = {
                 editingCamera = null
@@ -146,7 +150,7 @@ fun CameraManagerOverlay(
             ) {
               Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
               Spacer(Modifier.width(4.dp))
-              Text("添加摄像头")
+              Text("手动添加")
             }
 
             TvActionButton(
@@ -155,7 +159,7 @@ fun CameraManagerOverlay(
             ) {
               Icon(Icons.Filled.Radar, contentDescription = null, modifier = Modifier.size(18.dp))
               Spacer(Modifier.width(4.dp))
-              Text("扫描ONVIF")
+              Text("ONVIF 扫描")
             }
 
             TvActionButton(
@@ -164,7 +168,7 @@ fun CameraManagerOverlay(
             ) {
               Icon(Icons.Filled.QrCode2, contentDescription = null, modifier = Modifier.size(18.dp))
               Spacer(Modifier.width(4.dp))
-              Text("扫码管理")
+              Text("手机扫码")
             }
 
             TvActionButton(

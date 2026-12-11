@@ -6,8 +6,11 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.MonitorDatabase
 import com.example.data.preferences.MonitorSettings
+import com.example.data.preferences.MonitorSettingsRepository
 import com.example.data.repository.CameraRepository
 import com.example.model.AudioMode
+import com.example.model.FloatingCorner
+import com.example.model.FloatingWindowSize
 import com.example.model.GridLayoutMode
 import com.example.model.ScaleMode
 import com.example.model.StreamStatus
@@ -23,6 +26,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.json.JSONArray
 import org.json.JSONObject
@@ -121,6 +125,21 @@ class ExampleRobolectricTest {
         override suspend fun updateShowOsd(show: Boolean) {
           activeSettings = activeSettings.copy(showOsdOverlay = show)
         }
+        override suspend fun updateFloatingSettings(
+          corner: FloatingCorner?,
+          windowSize: FloatingWindowSize?,
+          opacityPercent: Int?,
+          muted: Boolean?,
+          showOsd: Boolean?,
+          useSubStream: Boolean?,
+        ) {
+          activeSettings =
+            activeSettings.copy(
+              floatingCorner = corner ?: activeSettings.floatingCorner,
+              floatingWindowSize = windowSize ?: activeSettings.floatingWindowSize,
+              floatingOpacityPercent = opacityPercent ?: activeSettings.floatingOpacityPercent,
+            )
+        }
         override fun onRemotePageDelta(delta: Int) = Unit
         override fun onRemoteFocusCamera(cameraId: Long?) = Unit
       }
@@ -133,6 +152,10 @@ class ExampleRobolectricTest {
       assertEquals(200, htmlConn.responseCode)
       val html = htmlConn.inputStream.bufferedReader().readText()
       assertTrue(html.contains("局域网电视监控台"))
+      assertTrue(html.contains("实时监控画面"))
+      assertTrue(html.contains("摄像头列表与排序"))
+      assertTrue(html.contains("添加 / 扫描接入"))
+      assertTrue(html.contains("电视与系统设置"))
       htmlConn.disconnect()
 
       // POST add camera
@@ -151,15 +174,19 @@ class ExampleRobolectricTest {
       assertEquals(200, postConn.responseCode)
       postConn.disconnect()
 
-      // POST settings -> 9 grid
+      // POST settings -> 9 grid + floating corner
       val settingsConn = (URL("http://127.0.0.1:$port/api/settings").openConnection() as HttpURLConnection)
       settingsConn.requestMethod = "POST"
       settingsConn.doOutput = true
       settingsConn.setRequestProperty("Content-Type", "application/json")
-      settingsConn.outputStream.use { it.write("""{"gridMode":"9"}""".toByteArray()) }
+      settingsConn.outputStream.use {
+        it.write("""{"gridMode":"9","floatingCorner":"bottom_left","floatingOpacityPercent":85}""".toByteArray())
+      }
       assertEquals(200, settingsConn.responseCode)
       settingsConn.disconnect()
       assertEquals(GridLayoutMode.NINE, activeSettings.gridMode)
+      assertEquals(FloatingCorner.BOTTOM_LEFT, activeSettings.floatingCorner)
+      assertEquals(85, activeSettings.floatingOpacityPercent)
 
       // GET state
       val stateConn = (URL("http://127.0.0.1:$port/api/state").openConnection() as HttpURLConnection)
@@ -168,6 +195,7 @@ class ExampleRobolectricTest {
       val cams: JSONArray = stateJson.getJSONArray("cameras")
       assertEquals(1, cams.length())
       assertEquals("院子北门", cams.getJSONObject(0).getString("name"))
+      assertEquals("bottom_left", stateJson.getJSONObject("settings").getString("floatingCorner"))
       stateConn.disconnect()
     } finally {
       server.stop()
@@ -528,5 +556,30 @@ class ExampleRobolectricTest {
       server.stop()
       mockCamera.stop()
     }
+  }
+
+  @Test
+  fun `floating window preferences persist corner size opacity audio and stream mode`() = runTest {
+    assertEquals(FloatingCorner.BOTTOM_LEFT, FloatingCorner.fromCode("bottom_left"))
+    assertEquals(FloatingCorner.TOP_RIGHT, FloatingCorner.fromCode("unknown"))
+    assertEquals(FloatingWindowSize.LARGE, FloatingWindowSize.fromCode("large"))
+    assertEquals(420, FloatingWindowSize.LARGE.widthDp)
+    assertEquals(236, FloatingWindowSize.LARGE.heightDp)
+
+    val repo = MonitorSettingsRepository(context)
+    repo.setFloatingCorner(FloatingCorner.BOTTOM_RIGHT)
+    repo.setFloatingWindowSize(FloatingWindowSize.SMALL)
+    repo.setFloatingOpacityPercent(70)
+    repo.setFloatingMuted(false)
+    repo.setFloatingShowOsd(false)
+    repo.setFloatingUseSubStream(true)
+
+    val saved = repo.settingsFlow.first()
+    assertEquals(FloatingCorner.BOTTOM_RIGHT, saved.floatingCorner)
+    assertEquals(FloatingWindowSize.SMALL, saved.floatingWindowSize)
+    assertEquals(70, saved.floatingOpacityPercent)
+    assertEquals(false, saved.floatingMuted)
+    assertEquals(false, saved.floatingShowOsd)
+    assertEquals(true, saved.floatingUseSubStream)
   }
 }

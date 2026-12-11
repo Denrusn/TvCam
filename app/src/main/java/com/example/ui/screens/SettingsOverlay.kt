@@ -4,15 +4,18 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -20,32 +23,71 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.PictureInPictureAlt
+import androidx.compose.material.icons.filled.SettingsEthernet
+import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.data.preferences.MonitorSettings
 import com.example.model.AudioMode
+import com.example.model.FloatingCorner
+import com.example.model.FloatingWindowSize
 import com.example.model.GridLayoutMode
 import com.example.model.ScaleMode
 import com.example.ui.components.TvActionButton
 import com.example.ui.components.TvSettingSwitchRow
 import com.example.update.AppUpdateManager
 import kotlinx.coroutines.delay
+
+private enum class SettingsCategory(
+  val title: String,
+  val subtitle: String,
+  val icon: ImageVector,
+) {
+  DISPLAY(
+    title = "画面与布局",
+    subtitle = "宫格数量、画面比例、角标与轮巡",
+    icon = Icons.Filled.GridView,
+  ),
+  STREAM_AUDIO(
+    title = "码流与音频",
+    subtitle = "子码流策略、多路声音与断流重连",
+    icon = Icons.Filled.Tune,
+  ),
+  FLOATING(
+    title = "悬浮窗默认",
+    subtitle = "单路小窗位置、尺寸、透明度与码流",
+    icon = Icons.Filled.PictureInPictureAlt,
+  ),
+  SYSTEM_UPDATE(
+    title = "服务与系统",
+    subtitle = "屏幕常亮、Web 端口与版本更新",
+    icon = Icons.Filled.SystemUpdate,
+  ),
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -62,6 +104,12 @@ fun SettingsOverlay(
   onToggleOsd: (Boolean) -> Unit,
   onToggleClock: (Boolean) -> Unit,
   onSelectServerPort: (Int) -> Unit,
+  onSelectFloatingCorner: (FloatingCorner) -> Unit,
+  onSelectFloatingSize: (FloatingWindowSize) -> Unit,
+  onSelectFloatingOpacity: (Int) -> Unit,
+  onToggleFloatingMuted: (Boolean) -> Unit,
+  onToggleFloatingOsd: (Boolean) -> Unit,
+  onToggleFloatingSubStream: (Boolean) -> Unit,
   onToggleAutoCheckUpdate: (Boolean) -> Unit,
   onSelectUpdateMirror: (String) -> Unit,
   onCheckUpdateNow: () -> Unit,
@@ -69,6 +117,7 @@ fun SettingsOverlay(
 ) {
   BackHandler { onClose() }
 
+  var selectedCategory by remember { mutableStateOf(SettingsCategory.DISPLAY) }
   val initialFocusRequester = remember { FocusRequester() }
   LaunchedEffect(Unit) {
     delay(40)
@@ -85,25 +134,30 @@ fun SettingsOverlay(
     Card(
       shape = RoundedCornerShape(20.dp),
       colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-      modifier = Modifier.widthIn(max = 860.dp).fillMaxWidth().fillMaxHeight(0.9f),
+      modifier = Modifier.widthIn(max = 960.dp).fillMaxWidth().fillMaxHeight(0.9f),
     ) {
       Column(
-        modifier =
-          Modifier.fillMaxSize()
-            .padding(22.dp)
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        modifier = Modifier.fillMaxSize().padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
       ) {
+        // Header
         Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          Text(
-            text = "监控与系统设置",
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-          )
+          Column {
+            Text(
+              text = "系统与监控设置",
+              style = MaterialTheme.typography.titleLarge,
+              fontWeight = FontWeight.Bold,
+            )
+            Text(
+              text = "左侧按分类选择，所有修改立即保存并同步",
+              style = MaterialTheme.typography.bodyMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
           TvActionButton(
             onClick = onClose,
             modifier =
@@ -116,8 +170,190 @@ fun SettingsOverlay(
           }
         }
 
-        // Grid Layout
-        SettingSectionTitle("画面宫格布局")
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+
+        BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
+          val wide = maxWidth >= 660.dp
+          if (wide) {
+            Row(
+              modifier = Modifier.fillMaxSize(),
+              horizontalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+              // Left Category Sidebar
+              Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                modifier = Modifier.width(230.dp).fillMaxHeight(),
+              ) {
+                Column(
+                  modifier = Modifier.padding(10.dp).verticalScroll(rememberScrollState()),
+                  verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                  SettingsCategory.entries.forEach { category ->
+                    val isSelected = selectedCategory == category
+                    TvActionButton(
+                      onClick = { selectedCategory = category },
+                      selected = isSelected,
+                      contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                      modifier =
+                        Modifier.fillMaxWidth()
+                          .testTag("settings_tab_${category.name.lowercase()}"),
+                    ) {
+                      Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                      ) {
+                        Icon(
+                          imageVector = category.icon,
+                          contentDescription = null,
+                          modifier = Modifier.size(20.dp),
+                        )
+                        Column {
+                          Text(
+                            text = category.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                          )
+                          Text(
+                            text = category.subtitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            color =
+                              if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.9f)
+                              else MaterialTheme.colorScheme.onSurfaceVariant,
+                          )
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+
+              // Right Detail Pane
+              Column(
+                modifier =
+                  Modifier.weight(1f)
+                    .fillMaxHeight()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+              ) {
+                SettingsCategoryDetailPane(
+                  category = selectedCategory,
+                  settings = settings,
+                  onSelectGrid = onSelectGrid,
+                  onSelectAudio = onSelectAudio,
+                  onSelectScale = onSelectScale,
+                  onTogglePreferSubStream = onTogglePreferSubStream,
+                  onToggleAutoReconnect = onToggleAutoReconnect,
+                  onSelectReconnectDelay = onSelectReconnectDelay,
+                  onSelectCarouselInterval = onSelectCarouselInterval,
+                  onToggleKeepScreenOn = onToggleKeepScreenOn,
+                  onToggleOsd = onToggleOsd,
+                  onToggleClock = onToggleClock,
+                  onSelectServerPort = onSelectServerPort,
+                  onSelectFloatingCorner = onSelectFloatingCorner,
+                  onSelectFloatingSize = onSelectFloatingSize,
+                  onSelectFloatingOpacity = onSelectFloatingOpacity,
+                  onToggleFloatingMuted = onToggleFloatingMuted,
+                  onToggleFloatingOsd = onToggleFloatingOsd,
+                  onToggleFloatingSubStream = onToggleFloatingSubStream,
+                  onToggleAutoCheckUpdate = onToggleAutoCheckUpdate,
+                  onSelectUpdateMirror = onSelectUpdateMirror,
+                  onCheckUpdateNow = onCheckUpdateNow,
+                )
+              }
+            }
+          } else {
+            // Compact portrait/phone layout: Top horizontal category pills + scrollable content
+            Column(
+              modifier = Modifier.fillMaxSize(),
+              verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+              FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                SettingsCategory.entries.forEach { category ->
+                  TvActionButton(
+                    onClick = { selectedCategory = category },
+                    selected = selectedCategory == category,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.testTag("settings_tab_${category.name.lowercase()}"),
+                  ) {
+                    Icon(category.icon, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(category.title, style = MaterialTheme.typography.labelMedium)
+                  }
+                }
+              }
+
+              Column(
+                modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+              ) {
+                SettingsCategoryDetailPane(
+                  category = selectedCategory,
+                  settings = settings,
+                  onSelectGrid = onSelectGrid,
+                  onSelectAudio = onSelectAudio,
+                  onSelectScale = onSelectScale,
+                  onTogglePreferSubStream = onTogglePreferSubStream,
+                  onToggleAutoReconnect = onToggleAutoReconnect,
+                  onSelectReconnectDelay = onSelectReconnectDelay,
+                  onSelectCarouselInterval = onSelectCarouselInterval,
+                  onToggleKeepScreenOn = onToggleKeepScreenOn,
+                  onToggleOsd = onToggleOsd,
+                  onToggleClock = onToggleClock,
+                  onSelectServerPort = onSelectServerPort,
+                  onSelectFloatingCorner = onSelectFloatingCorner,
+                  onSelectFloatingSize = onSelectFloatingSize,
+                  onSelectFloatingOpacity = onSelectFloatingOpacity,
+                  onToggleFloatingMuted = onToggleFloatingMuted,
+                  onToggleFloatingOsd = onToggleFloatingOsd,
+                  onToggleFloatingSubStream = onToggleFloatingSubStream,
+                  onToggleAutoCheckUpdate = onToggleAutoCheckUpdate,
+                  onSelectUpdateMirror = onSelectUpdateMirror,
+                  onCheckUpdateNow = onCheckUpdateNow,
+                )
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SettingsCategoryDetailPane(
+  category: SettingsCategory,
+  settings: MonitorSettings,
+  onSelectGrid: (GridLayoutMode) -> Unit,
+  onSelectAudio: (AudioMode) -> Unit,
+  onSelectScale: (ScaleMode) -> Unit,
+  onTogglePreferSubStream: (Boolean) -> Unit,
+  onToggleAutoReconnect: (Boolean) -> Unit,
+  onSelectReconnectDelay: (Int) -> Unit,
+  onSelectCarouselInterval: (Int) -> Unit,
+  onToggleKeepScreenOn: (Boolean) -> Unit,
+  onToggleOsd: (Boolean) -> Unit,
+  onToggleClock: (Boolean) -> Unit,
+  onSelectServerPort: (Int) -> Unit,
+  onSelectFloatingCorner: (FloatingCorner) -> Unit,
+  onSelectFloatingSize: (FloatingWindowSize) -> Unit,
+  onSelectFloatingOpacity: (Int) -> Unit,
+  onToggleFloatingMuted: (Boolean) -> Unit,
+  onToggleFloatingOsd: (Boolean) -> Unit,
+  onToggleFloatingSubStream: (Boolean) -> Unit,
+  onToggleAutoCheckUpdate: (Boolean) -> Unit,
+  onSelectUpdateMirror: (String) -> Unit,
+  onCheckUpdateNow: () -> Unit,
+) {
+  when (category) {
+    SettingsCategory.DISPLAY -> {
+      SettingGroupCard(title = "宫格布局与画面比例") {
+        SettingSubLabel("默认画面宫格布局")
         FlowRow(
           horizontalArrangement = Arrangement.spacedBy(8.dp),
           verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -133,26 +369,7 @@ fun SettingsOverlay(
           }
         }
 
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
-
-        // Audio Mode
-        SettingSectionTitle("多画面音频策略")
-        FlowRow(
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-          verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          AudioMode.entries.forEach { mode ->
-            TvActionButton(
-              onClick = { onSelectAudio(mode) },
-              selected = settings.audioMode == mode,
-            ) {
-              Text(mode.label)
-            }
-          }
-        }
-
-        // Scale Mode
-        SettingSectionTitle("画面比例填充")
+        SettingSubLabel("视频画面填充方式")
         FlowRow(
           horizontalArrangement = Arrangement.spacedBy(8.dp),
           verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -166,18 +383,10 @@ fun SettingsOverlay(
             }
           }
         }
+      }
 
-        SettingSwitchRow(
-          title = "多宫格自动使用子码流",
-          subtitle = "4/6/9/16 宫格优先播放低带宽子码流，全屏或1宫格自动切高清主码流",
-          checked = settings.preferSubStreamInGrid,
-          onCheckedChange = onTogglePreferSubStream,
-        )
-
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
-
-        // Carousel
-        SettingSectionTitle("多页自动轮巡间隔")
+      SettingGroupCard(title = "轮巡与界面角标") {
+        SettingSubLabel("多页自动轮巡切换间隔")
         FlowRow(
           horizontalArrangement = Arrangement.spacedBy(8.dp),
           verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -192,8 +401,49 @@ fun SettingsOverlay(
           }
         }
 
-        // Auto reconnect
-        SettingSwitchRow(
+        TvSettingSwitchRow(
+          title = "显示摄像头角标信息 (OSD)",
+          subtitle = "显示通道编号、名称、协议与分辨率状态",
+          checked = settings.showOsdOverlay,
+          onCheckedChange = onToggleOsd,
+        )
+
+        TvSettingSwitchRow(
+          title = "顶部工具栏显示实时时钟",
+          subtitle = "在监控顶部栏展示当前日期与时间",
+          checked = settings.showClockHud,
+          onCheckedChange = onToggleClock,
+        )
+      }
+    }
+
+    SettingsCategory.STREAM_AUDIO -> {
+      SettingGroupCard(title = "码流与声音策略") {
+        TvSettingSwitchRow(
+          title = "多宫格自动使用子码流",
+          subtitle = "4/6/9/16 宫格优先播放低带宽子码流，全屏或1宫格自动切高清主码流",
+          checked = settings.preferSubStreamInGrid,
+          onCheckedChange = onTogglePreferSubStream,
+        )
+
+        SettingSubLabel("多画面声音输出")
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          AudioMode.entries.forEach { mode ->
+            TvActionButton(
+              onClick = { onSelectAudio(mode) },
+              selected = settings.audioMode == mode,
+            ) {
+              Text(mode.label)
+            }
+          }
+        }
+      }
+
+      SettingGroupCard(title = "稳定性与断流恢复") {
+        TvSettingSwitchRow(
           title = "断流自动重连",
           subtitle = "摄像头网络波动或重启后自动尝试恢复画面",
           checked = settings.autoReconnect,
@@ -201,6 +451,7 @@ fun SettingsOverlay(
         )
 
         if (settings.autoReconnect) {
+          SettingSubLabel("重连等待间隔")
           FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -210,38 +461,96 @@ fun SettingsOverlay(
                 onClick = { onSelectReconnectDelay(sec) },
                 selected = settings.reconnectDelaySec == sec,
               ) {
-                Text("重连间隔 ${sec} 秒")
+                Text("${sec} 秒")
               }
             }
           }
         }
+      }
+    }
 
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+    SettingsCategory.FLOATING -> {
+      SettingGroupCard(title = "悬浮窗外观与位置（全屏单路界面也可快捷设置）") {
+        SettingSubLabel("默认停靠位置")
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          FloatingCorner.entries.forEach { corner ->
+            TvActionButton(
+              onClick = { onSelectFloatingCorner(corner) },
+              selected = settings.floatingCorner == corner,
+            ) {
+              Text(corner.label)
+            }
+          }
+        }
 
-        SettingSwitchRow(
+        SettingSubLabel("悬浮窗口尺寸")
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          FloatingWindowSize.entries.forEach { size ->
+            TvActionButton(
+              onClick = { onSelectFloatingSize(size) },
+              selected = settings.floatingWindowSize == size,
+            ) {
+              Text(size.label)
+            }
+          }
+        }
+
+        SettingSubLabel("窗口透明度")
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          listOf(100 to "100% 不透", 85 to "85%", 70 to "70%").forEach { (pct, label) ->
+            TvActionButton(
+              onClick = { onSelectFloatingOpacity(pct) },
+              selected = settings.floatingOpacityPercent == pct,
+            ) {
+              Text(label)
+            }
+          }
+        }
+      }
+
+      SettingGroupCard(title = "悬浮窗播放参数") {
+        TvSettingSwitchRow(
+          title = "悬浮窗默认静音",
+          subtitle = "开启后悬浮播放不输出声音，可在全屏面板中随时开关",
+          checked = settings.floatingMuted,
+          onCheckedChange = onToggleFloatingMuted,
+        )
+
+        TvSettingSwitchRow(
+          title = "悬浮窗显示摄像头名称角标",
+          subtitle = "在悬浮窗左上角展示当前监控名称与在线状态点",
+          checked = settings.floatingShowOsd,
+          onCheckedChange = onToggleFloatingOsd,
+        )
+
+        TvSettingSwitchRow(
+          title = "悬浮窗优先使用子码流",
+          subtitle = "存在子码流时用低码率小窗播放，更省带宽与内存",
+          checked = settings.floatingUseSubStream,
+          onCheckedChange = onToggleFloatingSubStream,
+        )
+      }
+    }
+
+    SettingsCategory.SYSTEM_UPDATE -> {
+      SettingGroupCard(title = "电视显示与局域网服务") {
+        TvSettingSwitchRow(
           title = "保持电视屏幕常亮",
           subtitle = "监控运行期间阻止电视进入休眠屏保",
           checked = settings.keepScreenOn,
           onCheckedChange = onToggleKeepScreenOn,
         )
 
-        SettingSwitchRow(
-          title = "显示摄像头角标信息 (OSD)",
-          subtitle = "显示通道编号、名称、协议与分辨率状态",
-          checked = settings.showOsdOverlay,
-          onCheckedChange = onToggleOsd,
-        )
-
-        SettingSwitchRow(
-          title = "顶部状态栏显示实时时钟",
-          subtitle = "在监控工具栏展示当前日期与时间",
-          checked = settings.showClockHud,
-          onCheckedChange = onToggleClock,
-        )
-
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
-
-        SettingSectionTitle("局域网 Web 配置服务端口")
+        SettingSubLabel("局域网 Web 配置服务端口")
         FlowRow(
           horizontalArrangement = Arrangement.spacedBy(8.dp),
           verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -251,25 +560,23 @@ fun SettingsOverlay(
               onClick = { onSelectServerPort(port) },
               selected = settings.serverPort == port,
             ) {
+              Icon(Icons.Filled.SettingsEthernet, contentDescription = null, modifier = Modifier.size(16.dp))
+              Spacer(Modifier.width(4.dp))
               Text("端口 $port")
             }
           }
         }
+      }
 
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
-
-        SettingSectionTitle("软件版本与更新")
-        SettingSwitchRow(
+      SettingGroupCard(title = "软件版本与自动更新") {
+        TvSettingSwitchRow(
           title = "启动时自动检查更新",
           subtitle = "自动检测 GitHub Release 新版本并提示下载安装",
           checked = settings.autoCheckUpdate,
           onCheckedChange = onToggleAutoCheckUpdate,
         )
-        Text(
-          text = "更新下载加速路线（默认自动切换国内可用代理）",
-          style = MaterialTheme.typography.bodyMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+
+        SettingSubLabel("更新下载加速路线（默认自动切换可用镜像）")
         FlowRow(
           horizontalArrangement = Arrangement.spacedBy(8.dp),
           verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -291,8 +598,9 @@ fun SettingsOverlay(
             }
           }
         }
+
         Row(
-          modifier = Modifier.fillMaxWidth(),
+          modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -315,25 +623,35 @@ fun SettingsOverlay(
 }
 
 @Composable
-private fun SettingSectionTitle(text: String) {
-  Text(
-    text = text,
-    style = MaterialTheme.typography.titleMedium,
-    color = MaterialTheme.colorScheme.primary,
-  )
+private fun SettingGroupCard(
+  title: String,
+  content: @Composable () -> Unit,
+) {
+  Surface(
+    shape = RoundedCornerShape(14.dp),
+    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+    modifier = Modifier.fillMaxWidth(),
+  ) {
+    Column(
+      modifier = Modifier.padding(16.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Text(
+        text = title,
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.primary,
+        fontWeight = FontWeight.Bold,
+      )
+      content()
+    }
+  }
 }
 
 @Composable
-private fun SettingSwitchRow(
-  title: String,
-  subtitle: String,
-  checked: Boolean,
-  onCheckedChange: (Boolean) -> Unit,
-) {
-  TvSettingSwitchRow(
-    title = title,
-    subtitle = subtitle,
-    checked = checked,
-    onCheckedChange = onCheckedChange,
+private fun SettingSubLabel(text: String) {
+  Text(
+    text = text,
+    style = MaterialTheme.typography.labelMedium,
+    color = MaterialTheme.colorScheme.onSurfaceVariant,
   )
 }

@@ -8,6 +8,8 @@ import com.example.data.preferences.MonitorSettings
 import com.example.data.repository.CameraImportEntry
 import com.example.data.repository.CameraRepository
 import com.example.model.AudioMode
+import com.example.model.FloatingCorner
+import com.example.model.FloatingWindowSize
 import com.example.model.GridLayoutMode
 import com.example.model.ScaleMode
 import com.example.onvif.OnvifDeviceService
@@ -39,7 +41,24 @@ interface LanServerDelegate {
 
   suspend fun updateAutoReconnect(enabled: Boolean)
 
+  suspend fun updateReconnectDelaySec(sec: Int) {}
+
+  suspend fun updateCarouselIntervalSec(sec: Int) {}
+
+  suspend fun updateKeepScreenOn(enabled: Boolean) {}
+
   suspend fun updateShowOsd(show: Boolean)
+
+  suspend fun updateShowClockHud(show: Boolean) {}
+
+  suspend fun updateFloatingSettings(
+    corner: FloatingCorner? = null,
+    windowSize: FloatingWindowSize? = null,
+    opacityPercent: Int? = null,
+    muted: Boolean? = null,
+    showOsd: Boolean? = null,
+    useSubStream: Boolean? = null,
+  ) {}
 
   suspend fun updateUpdateSettings(
     autoCheckUpdate: Boolean?,
@@ -165,7 +184,15 @@ class LanConfigServer(
         .put("autoReconnect", settings.autoReconnect)
         .put("reconnectDelaySec", settings.reconnectDelaySec)
         .put("carouselIntervalSec", settings.carouselIntervalSec)
+        .put("keepScreenOn", settings.keepScreenOn)
         .put("showOsdOverlay", settings.showOsdOverlay)
+        .put("showClockHud", settings.showClockHud)
+        .put("floatingCorner", settings.floatingCorner.code)
+        .put("floatingWindowSize", settings.floatingWindowSize.code)
+        .put("floatingOpacityPercent", settings.floatingOpacityPercent)
+        .put("floatingMuted", settings.floatingMuted)
+        .put("floatingShowOsd", settings.floatingShowOsd)
+        .put("floatingUseSubStream", settings.floatingUseSubStream)
         .put("autoCheckUpdate", settings.autoCheckUpdate)
         .put("updateMirrorPrefix", settings.updateMirrorPrefix)
         .put("hasUpdateAuthToken", settings.updateAuthToken.isNotEmpty())
@@ -271,8 +298,37 @@ class LanConfigServer(
       if (json.has("autoReconnect")) {
         delegate.updateAutoReconnect(json.optBoolean("autoReconnect"))
       }
+      if (json.has("reconnectDelaySec")) {
+        delegate.updateReconnectDelaySec(json.optInt("reconnectDelaySec", 5))
+      }
+      if (json.has("carouselIntervalSec")) {
+        delegate.updateCarouselIntervalSec(json.optInt("carouselIntervalSec", 0))
+      }
+      if (json.has("keepScreenOn")) {
+        delegate.updateKeepScreenOn(json.optBoolean("keepScreenOn"))
+      }
       if (json.has("showOsdOverlay")) {
         delegate.updateShowOsd(json.optBoolean("showOsdOverlay"))
+      }
+      if (json.has("showClockHud")) {
+        delegate.updateShowClockHud(json.optBoolean("showClockHud"))
+      }
+      if (
+        json.has("floatingCorner") ||
+          json.has("floatingWindowSize") ||
+          json.has("floatingOpacityPercent") ||
+          json.has("floatingMuted") ||
+          json.has("floatingShowOsd") ||
+          json.has("floatingUseSubStream")
+      ) {
+        delegate.updateFloatingSettings(
+          corner = if (json.has("floatingCorner")) FloatingCorner.fromCode(json.optString("floatingCorner")) else null,
+          windowSize = if (json.has("floatingWindowSize")) FloatingWindowSize.fromCode(json.optString("floatingWindowSize")) else null,
+          opacityPercent = if (json.has("floatingOpacityPercent")) json.optInt("floatingOpacityPercent", 100) else null,
+          muted = if (json.has("floatingMuted")) json.optBoolean("floatingMuted") else null,
+          showOsd = if (json.has("floatingShowOsd")) json.optBoolean("floatingShowOsd") else null,
+          useSubStream = if (json.has("floatingUseSubStream")) json.optBoolean("floatingUseSubStream") else null,
+        )
       }
       if (
         json.has("autoCheckUpdate") ||

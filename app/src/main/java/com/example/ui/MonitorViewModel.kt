@@ -8,7 +8,12 @@ import com.example.data.local.MonitorDatabase
 import com.example.data.preferences.MonitorSettings
 import com.example.data.preferences.MonitorSettingsRepository
 import com.example.data.repository.CameraRepository
+import com.example.floating.FloatingWindowHelper
+import com.example.floating.FloatingWindowRuntimeState
+import com.example.floating.FloatingWindowStatus
 import com.example.model.AudioMode
+import com.example.model.FloatingCorner
+import com.example.model.FloatingWindowSize
 import com.example.model.GridLayoutMode
 import com.example.model.ScaleMode
 import com.example.network.LanServerDelegate
@@ -98,6 +103,8 @@ class MonitorViewModel(application: Application) : AndroidViewModel(application)
   private val _onvifState = MutableStateFlow(OnvifUiState())
   val onvifState: StateFlow<OnvifUiState> = _onvifState.asStateFlow()
 
+  val floatingWindowState: StateFlow<FloatingWindowRuntimeState> = FloatingWindowStatus.state
+
   private var ignoredUpdateTag: String? = null
   private var downloadJob: Job? = null
   private var downloadCancelled = AtomicBoolean(false)
@@ -133,8 +140,40 @@ class MonitorViewModel(application: Application) : AndroidViewModel(application)
         settingsRepository.setAutoReconnect(enabled)
       }
 
+      override suspend fun updateReconnectDelaySec(sec: Int) {
+        settingsRepository.setReconnectDelaySec(sec)
+      }
+
+      override suspend fun updateCarouselIntervalSec(sec: Int) {
+        settingsRepository.setCarouselIntervalSec(sec)
+      }
+
+      override suspend fun updateKeepScreenOn(enabled: Boolean) {
+        settingsRepository.setKeepScreenOn(enabled)
+      }
+
       override suspend fun updateShowOsd(show: Boolean) {
         settingsRepository.setShowOsdOverlay(show)
+      }
+
+      override suspend fun updateShowClockHud(show: Boolean) {
+        settingsRepository.setShowClockHud(show)
+      }
+
+      override suspend fun updateFloatingSettings(
+        corner: FloatingCorner?,
+        windowSize: FloatingWindowSize?,
+        opacityPercent: Int?,
+        muted: Boolean?,
+        showOsd: Boolean?,
+        useSubStream: Boolean?,
+      ) {
+        if (corner != null) settingsRepository.setFloatingCorner(corner)
+        if (windowSize != null) settingsRepository.setFloatingWindowSize(windowSize)
+        if (opacityPercent != null) settingsRepository.setFloatingOpacityPercent(opacityPercent)
+        if (muted != null) settingsRepository.setFloatingMuted(muted)
+        if (showOsd != null) settingsRepository.setFloatingShowOsd(showOsd)
+        if (useSubStream != null) settingsRepository.setFloatingUseSubStream(useSubStream)
       }
 
       override suspend fun updateUpdateSettings(
@@ -383,6 +422,46 @@ class MonitorViewModel(application: Application) : AndroidViewModel(application)
 
   fun setUpdateMirrorPrefix(prefix: String) {
     viewModelScope.launch { settingsRepository.setUpdateMirrorPrefix(prefix) }
+  }
+
+  fun setFloatingCorner(corner: FloatingCorner) {
+    viewModelScope.launch { settingsRepository.setFloatingCorner(corner) }
+  }
+
+  fun setFloatingWindowSize(size: FloatingWindowSize) {
+    viewModelScope.launch { settingsRepository.setFloatingWindowSize(size) }
+  }
+
+  fun setFloatingOpacityPercent(percent: Int) {
+    viewModelScope.launch { settingsRepository.setFloatingOpacityPercent(percent) }
+  }
+
+  fun setFloatingMuted(muted: Boolean) {
+    viewModelScope.launch { settingsRepository.setFloatingMuted(muted) }
+  }
+
+  fun setFloatingShowOsd(show: Boolean) {
+    viewModelScope.launch { settingsRepository.setFloatingShowOsd(show) }
+  }
+
+  fun setFloatingUseSubStream(useSub: Boolean) {
+    viewModelScope.launch { settingsRepository.setFloatingUseSubStream(useSub) }
+  }
+
+  fun startFloatingWindow(camera: CameraEntity): Boolean {
+    val ctx = getApplication<Application>()
+    if (!FloatingWindowHelper.canDrawOverlays(ctx)) {
+      return false
+    }
+    FloatingWindowHelper.startFloatingCamera(ctx, camera)
+    showMessage("已开启「${camera.name}」悬浮窗")
+    return true
+  }
+
+  fun stopFloatingWindow() {
+    val ctx = getApplication<Application>()
+    FloatingWindowHelper.stopFloatingCamera(ctx)
+    showMessage("已关闭悬浮窗")
   }
 
   fun checkForUpdates(manual: Boolean = true) {

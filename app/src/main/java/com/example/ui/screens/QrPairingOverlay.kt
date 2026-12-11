@@ -300,74 +300,101 @@ private fun QrPairingDetailsSection(
       }
     }
 
-    // Network interfaces
-    if (lanServer.interfaces.isNotEmpty()) {
-      Text(
-        text = "选择局域网网卡地址",
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
-      FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+    // Network & Service Group
+    Surface(
+      shape = RoundedCornerShape(12.dp),
+      color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+      modifier = Modifier.fillMaxWidth(),
+    ) {
+      Column(
+        modifier = Modifier.padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
-        lanServer.interfaces.forEachIndexed { idx, info ->
-          TvActionButton(
-            onClick = { onSelectInterface(idx) },
-            selected = idx == lanServer.selectedInterfaceIndex,
+        Text(
+          text = "局域网服务与网络地址",
+          style = MaterialTheme.typography.titleMedium,
+          color = MaterialTheme.colorScheme.primary,
+        )
+
+        if (lanServer.interfaces.isNotEmpty()) {
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
           ) {
-            Icon(Icons.Filled.Lan, contentDescription = null, modifier = Modifier.size(16.dp))
+            lanServer.interfaces.forEachIndexed { idx, info ->
+              TvActionButton(
+                onClick = { onSelectInterface(idx) },
+                selected = idx == lanServer.selectedInterfaceIndex,
+              ) {
+                Icon(Icons.Filled.Lan, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("${info.displayLabel}: ${info.ipAddress}")
+              }
+            }
+          }
+        }
+
+        Row(
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          TvActionButton(
+            onClick = { onToggleServer(!serverEnabled) },
+            selected = serverEnabled,
+            modifier = Modifier.testTag("toggle_lan_server_button"),
+          ) {
+            Icon(Icons.Filled.SettingsPower, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
-            Text("${info.displayLabel}: ${info.ipAddress}")
+            Text(if (serverEnabled) "暂停服务" else "启动服务")
+          }
+
+          TvActionButton(
+            onClick = onRefreshNetwork,
+            modifier = Modifier.testTag("refresh_lan_ip_button"),
+          ) {
+            Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("刷新 IP")
           }
         }
       }
     }
 
-    // Service Controls & PIN
-    Row(
-      horizontalArrangement = Arrangement.spacedBy(10.dp),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      TvActionButton(
-        onClick = { onToggleServer(!serverEnabled) },
-        selected = serverEnabled,
-        modifier = Modifier.testTag("toggle_lan_server_button"),
-      ) {
-        Icon(Icons.Filled.SettingsPower, contentDescription = null, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(6.dp))
-        Text(if (serverEnabled) "暂停服务" else "启动服务")
-      }
-
-      TvActionButton(
-        onClick = onRefreshNetwork,
-        modifier = Modifier.testTag("refresh_lan_ip_button"),
-      ) {
-        Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(6.dp))
-        Text("刷新 IP")
-      }
-    }
-
-    // Optional PIN lock
-    Row(
+    // Security PIN Group
+    Surface(
+      shape = RoundedCornerShape(12.dp),
+      color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
       modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
-      verticalAlignment = Alignment.CenterVertically,
     ) {
-      TvOutlinedTextField(
-        value = pinDraft,
-        onValueChange = { if (it.length <= 12) onPinDraftChange(it) },
-        label = "网页访问密码 (可选，留空不设密码)",
-        imeAction = ImeAction.Done,
-        onImeDone = { onSavePin(pinDraft) },
-        modifier = Modifier.weight(1f),
-      )
-      TvActionButton(
-        onClick = { onSavePin(pinDraft) },
-        modifier = Modifier.testTag("save_pin_button"),
+      Column(
+        modifier = Modifier.padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        Text("保存密码")
+        Text(
+          text = "网页访问安全密码",
+          style = MaterialTheme.typography.titleMedium,
+          color = MaterialTheme.colorScheme.primary,
+        )
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          TvOutlinedTextField(
+            value = pinDraft,
+            onValueChange = { if (it.length <= 12) onPinDraftChange(it) },
+            label = "访问密码 (可选，留空不设密码)",
+            imeAction = ImeAction.Done,
+            onImeDone = { onSavePin(pinDraft) },
+            modifier = Modifier.weight(1f),
+          )
+          TvActionButton(
+            onClick = { onSavePin(pinDraft) },
+            modifier = Modifier.testTag("save_pin_button"),
+          ) {
+            Text("保存密码")
+          }
+        }
       }
     }
   }

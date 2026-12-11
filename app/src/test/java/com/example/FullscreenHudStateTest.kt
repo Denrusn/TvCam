@@ -129,4 +129,33 @@ class FullscreenHudStateTest {
     assertFalse(afterBack.isPtzOpen)
     assertTrue(afterBack.isControlsVisible)
   }
+
+  @Test
+  fun `floating panel holds hud open, is mutually exclusive with ptz, and closes on back`() {
+    var state = FullscreenHudState.initial().onVideoOkPressed(nowMs = 1_000L)
+
+    // Open PTZ first, then open Floating Panel -> PTZ closes automatically
+    state = state.onTogglePtz(nowMs = 1_500L)
+    assertTrue(state.isPtzOpen)
+
+    state = state.onToggleFloatingPanel(nowMs = 2_000L)
+    assertTrue(state.isFloatingPanelOpen)
+    assertFalse(state.isPtzOpen)
+
+    // Auto-hide pauses while floating panel is open
+    state = state.tick(nowMs = 12_000L)
+    assertTrue(state.isControlsVisible)
+    assertTrue(state.isFloatingPanelOpen)
+
+    // Back closes floating panel before exiting fullscreen
+    val (afterBack, action) = state.onBackPressed(nowMs = 12_500L)
+    assertEquals(FullscreenBackAction.CLOSE_FLOATING_PANEL, action)
+    assertFalse(afterBack.isFloatingPanelOpen)
+    assertTrue(afterBack.isControlsVisible)
+
+    // Closing floating panel allows auto-hide after 3s
+    val hidden = afterBack.tick(nowMs = 15_500L)
+    assertFalse(hidden.isControlsVisible)
+    assertFalse(hidden.isTopInfoVisible)
+  }
 }

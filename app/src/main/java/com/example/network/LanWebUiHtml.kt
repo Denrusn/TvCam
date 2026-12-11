@@ -9,12 +9,13 @@ object LanWebUiHtml {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>局域网监控 · 实时监控与电视配置</title>
+  <title>局域网监控 · 控制台</title>
   <style>
     :root {
       --bg: #0a0d12;
       --surface: #121720;
       --surface2: #1a2230;
+      --surface3: #202a3b;
       --border: #283448;
       --primary: #38bdf8;
       --primary-dark: #0284c7;
@@ -38,10 +39,14 @@ object LanWebUiHtml {
       position: sticky;
       top: 0;
       z-index: 30;
-      background: rgba(10, 13, 18, 0.94);
+      background: rgba(10, 13, 18, 0.96);
       backdrop-filter: blur(10px);
       border-bottom: 1px solid var(--border);
-      padding: 12px 16px;
+    }
+    .header-top {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 12px 16px 10px 16px;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -59,6 +64,51 @@ object LanWebUiHtml {
     .brand h1 { font-size: 17px; margin: 0; font-weight: 700; }
     .brand small { display: block; font-size: 12px; color: var(--muted); }
     .header-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+    /* Top Categorized Navigation Tabs */
+    .nav-tabs-wrap {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 0 16px 10px 16px;
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .nav-tabs-wrap::-webkit-scrollbar { display: none; }
+    .nav-tab {
+      border: 1px solid var(--border);
+      background: var(--surface2);
+      color: var(--muted);
+      border-radius: 10px;
+      padding: 8px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.15s;
+    }
+    .nav-tab:hover { border-color: var(--primary); color: var(--text); }
+    .nav-tab.active {
+      background: rgba(56, 189, 248, 0.18);
+      border-color: var(--primary);
+      color: var(--primary);
+    }
+    .tab-pill {
+      font-size: 11px;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.18);
+      color: var(--text);
+    }
+    .nav-tab.active .tab-pill {
+      background: rgba(56, 189, 248, 0.25);
+      color: var(--primary);
+    }
+
     .container {
       max-width: 1180px;
       margin: 0 auto;
@@ -67,6 +117,9 @@ object LanWebUiHtml {
       flex-direction: column;
       gap: 14px;
     }
+    .tab-panel { display: none; flex-direction: column; gap: 14px; }
+    .tab-panel.active { display: flex; }
+
     .card {
       background: var(--surface);
       border: 1px solid var(--border);
@@ -83,6 +136,11 @@ object LanWebUiHtml {
       gap: 8px;
       flex-wrap: wrap;
     }
+    .card-desc {
+      font-size: 12px;
+      color: var(--muted);
+      margin: -6px 0 12px 0;
+    }
     .badge {
       font-size: 12px;
       padding: 2px 8px;
@@ -93,7 +151,7 @@ object LanWebUiHtml {
     }
     .badge-live { background: rgba(16, 185, 129, 0.16); color: var(--success); }
     .badge-warn { background: rgba(245, 158, 11, 0.16); color: var(--warn); }
-    label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 5px; }
+    label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
     input[type="text"], input[type="password"], textarea, select {
       width: 100%;
       padding: 10px 12px;
@@ -121,7 +179,7 @@ object LanWebUiHtml {
       border: none;
       border-radius: 10px;
       padding: 10px 14px;
-      font-size: 14px;
+      font-size: 13px;
       font-weight: 600;
       cursor: pointer;
       display: inline-flex;
@@ -138,22 +196,69 @@ object LanWebUiHtml {
     .btn-active { background: rgba(56,189,248,0.18); color: var(--primary); border: 1px solid var(--primary); }
     .btn-danger { background: rgba(239,68,68,0.16); color: #fca5a5; border: 1px solid rgba(239,68,68,0.35); }
 
+    /* Sub-mode segmented bar (used inside Add tab) */
+    .sub-tabs {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 8px;
+    }
+    .sub-tab-btn {
+      flex: 1;
+      min-width: 150px;
+      padding: 9px 12px;
+      border-radius: 9px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      text-align: center;
+    }
+    .sub-tab-btn.active {
+      background: rgba(56, 189, 248, 0.16);
+      border-color: var(--primary);
+      color: var(--primary);
+    }
+    .add-subpanel { display: none; }
+    .add-subpanel.active { display: block; }
+
     /* Live Monitor Wall */
     .wall-card { padding: 12px; }
-    .wall-toolbar {
+    .wall-toolbar-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 10px;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .toolbar-box {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      margin-bottom: 10px;
-    }
-    .wall-group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-    .grid-btn {
-      padding: 6px 10px;
-      border-radius: 8px;
-      border: 1px solid var(--border);
+      gap: 6px;
       background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 6px 8px;
+    }
+    .toolbar-label {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--primary);
+      padding: 0 4px;
+      text-transform: uppercase;
+    }
+    .grid-btn {
+      padding: 5px 9px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--surface);
       color: var(--text);
       font-size: 12px;
       font-weight: 600;
@@ -351,7 +456,31 @@ object LanWebUiHtml {
     }
     @media (max-width: 820px) { .two-col { grid-template-columns: 1fr; } }
 
-    .control-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    /* Categorized Settings Grid */
+    .settings-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 14px;
+    }
+    @media (max-width: 860px) { .settings-grid { grid-template-columns: 1fr; } }
+    .setting-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 12px;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      margin-bottom: 8px;
+    }
+    .setting-item:last-child { margin-bottom: 0; }
+    .setting-info { min-width: 0; flex: 1; }
+    .setting-title { font-size: 13px; font-weight: 600; color: var(--text); }
+    .setting-sub { font-size: 11px; color: var(--muted); }
+    .setting-control { flex-shrink: 0; }
+    .setting-control select { width: auto; min-width: 140px; padding: 7px 10px; font-size: 13px; }
+
     .cam-list { display: flex; flex-direction: column; gap: 10px; }
     .cam-item {
       background: var(--surface2);
@@ -388,7 +517,7 @@ object LanWebUiHtml {
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     }
     .cam-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-    .empty { text-align: center; padding: 24px 12px; color: var(--muted); font-size: 14px; }
+    .empty { text-align: center; padding: 28px 12px; color: var(--muted); font-size: 14px; }
     .toast {
       position: fixed;
       bottom: 20px;
@@ -418,120 +547,145 @@ object LanWebUiHtml {
 </head>
 <body>
   <header>
-    <div class="brand">
-      <div id="headerDot" class="dot"></div>
-      <div>
-        <h1>局域网电视监控台</h1>
-        <small id="serverSubtitle">正在同步电视状态...</small>
+    <div class="header-top">
+      <div class="brand">
+        <div id="headerDot" class="dot"></div>
+        <div>
+          <h1>局域网电视监控台</h1>
+          <small id="serverSubtitle">正在同步电视状态...</small>
+        </div>
+      </div>
+      <div class="header-actions">
+        <span class="badge badge-live" id="liveFpsBadge">预览连接中</span>
+        <button class="btn btn-sm btn-ghost" id="togglePlayBtn" onclick="togglePreview()">暂停画面</button>
+        <button class="btn btn-sm btn-ghost" onclick="loadState()">刷新同步</button>
       </div>
     </div>
-    <div class="header-actions">
-      <span class="badge badge-live" id="liveFpsBadge">预览连接中</span>
-      <button class="btn btn-sm btn-ghost" id="togglePlayBtn" onclick="togglePreview()">暂停画面</button>
-      <button class="btn btn-sm btn-ghost" onclick="loadState()">刷新</button>
-    </div>
+
+    <nav class="nav-tabs-wrap" aria-label="功能分类导航">
+      <button class="nav-tab active" data-tab="live" onclick="switchMainTab('live')">📺 实时监控画面</button>
+      <button class="nav-tab" data-tab="cameras" onclick="switchMainTab('cameras')">📋 摄像头列表与排序 <span class="tab-pill" id="camCountTab">0</span></button>
+      <button class="nav-tab" data-tab="add" onclick="switchMainTab('add')">➕ 添加 / 扫描接入</button>
+      <button class="nav-tab" data-tab="settings" onclick="switchMainTab('settings')">⚙️ 电视与系统设置</button>
+    </nav>
   </header>
 
   <div class="container">
-    <!-- Live Multi-Grid Monitor Wall -->
-    <div class="card wall-card" id="monitorWallCard">
-      <div class="wall-toolbar">
-        <div class="wall-group" id="gridButtons"></div>
-        <div class="wall-group">
-          <button class="btn btn-sm btn-active" id="syncTvBtn" onclick="toggleSyncTv()" title="开启后切换宫格或翻页会同步遥控电视">同步电视: 开</button>
-          <button class="btn btn-sm btn-ghost" id="qualityBtn" onclick="toggleQuality()">画质: 标准</button>
-          <button class="btn btn-sm btn-ghost" onclick="toggleBrowserFullscreen()">网页全屏</button>
-        </div>
-      </div>
+    <!-- TAB 1: Live Multi-Grid Monitor Wall -->
+    <section class="tab-panel active" id="panel-live">
+      <div class="card wall-card" id="monitorWallCard">
+        <div class="wall-toolbar-grid">
+          <div class="toolbar-box">
+            <span class="toolbar-label">宫格布局</span>
+            <div id="gridButtons" style="display:flex; flex-wrap:wrap; gap:4px;"></div>
+          </div>
 
-      <div class="wall-toolbar" style="margin-bottom:8px;">
-        <div class="wall-group">
-          <button class="btn btn-sm btn-ghost" onclick="changeWebPage(-1)">◀ 上一页</button>
-          <span class="badge" id="pageBadge">1 / 1</span>
-          <button class="btn btn-sm btn-ghost" onclick="changeWebPage(1)">下一页 ▶</button>
-        </div>
-        <div class="wall-group">
-          <select id="scaleModeSelect" style="width:auto; padding:5px 8px; font-size:12px;" onchange="updateSettings({ scaleMode: this.value })">
-            <option value="fit">画面: 完整适应</option>
-            <option value="fill">画面: 铺满裁剪</option>
-          </select>
-          <select id="audioModeSelect" style="width:auto; padding:5px 8px; font-size:12px;" onchange="updateSettings({ audioMode: this.value })">
-            <option value="mute">电视声音: 静音</option>
-            <option value="focused">电视声音: 仅聚焦</option>
-            <option value="all">电视声音: 全部开启</option>
-          </select>
-          <button class="btn btn-sm btn-ghost" id="subStreamToggleBtn" onclick="toggleSubStreamSetting()">多宫格: 子码流</button>
-          <button class="btn btn-sm btn-ghost" id="osdToggleBtn" onclick="toggleOsdSetting()">OSD角标</button>
-        </div>
-      </div>
+          <div class="toolbar-box">
+            <span class="toolbar-label">翻页</span>
+            <button class="btn btn-sm btn-ghost" onclick="changeWebPage(-1)">◀ 上一页</button>
+            <span class="badge" id="pageBadge">1 / 1</span>
+            <button class="btn btn-sm btn-ghost" onclick="changeWebPage(1)">下一页 ▶</button>
+          </div>
 
-      <div class="wall-stage" id="wallStage">
-        <div class="wall-grid mode-4" id="wallGrid"></div>
-      </div>
+          <div class="toolbar-box">
+            <span class="toolbar-label">视图控制</span>
+            <button class="btn btn-sm btn-active" id="syncTvBtn" onclick="toggleSyncTv()" title="开启后切换宫格或翻页会同步遥控电视">同步电视: 开</button>
+            <button class="btn btn-sm btn-ghost" id="qualityBtn" onclick="toggleQuality()">画质: 标准</button>
+            <button class="btn btn-sm btn-ghost" onclick="toggleBrowserFullscreen()">网页全屏</button>
+          </div>
+        </div>
 
-      <div class="fullscreen-controls" id="webFullscreenControls" style="display:none;">
-        <button class="btn btn-sm btn-active" onclick="setWebFocusedCamera(null)">← 返回多宫格</button>
-        <button class="btn btn-sm btn-ghost" onclick="stepWebFocusedCamera(-1)">◀ 上一路</button>
-        <button class="btn btn-sm btn-ghost" onclick="stepWebFocusedCamera(1)">下一路 ▶</button>
-        <button class="btn btn-sm btn-ghost" onclick="syncFocusedToTv()">同步电视聚焦此路</button>
-      </div>
+        <div class="wall-stage" id="wallStage">
+          <div class="wall-grid mode-4" id="wallGrid"></div>
+        </div>
 
-      <div class="fullscreen-controls" id="webPtzControls" style="display:none; flex-direction:column; gap:8px;">
-        <div class="wall-group" style="justify-content:center;">
-          <span class="badge">ONVIF 云台控制</span>
-          <button class="btn btn-sm btn-ghost" onclick="webPtzMove(0, 0.5, 0)">▲ 上</button>
-          <button class="btn btn-sm btn-ghost" onclick="webPtzMove(0, -0.5, 0)">▼ 下</button>
-          <button class="btn btn-sm btn-ghost" onclick="webPtzMove(-0.5, 0, 0)">◀ 左</button>
-          <button class="btn btn-sm btn-ghost" onclick="webPtzMove(0.5, 0, 0)">▶ 右</button>
-          <button class="btn btn-sm btn-danger" onclick="webPtzStop()">■ 停止</button>
-          <button class="btn btn-sm btn-ghost" onclick="webPtzMove(0, 0, 0.5)">＋ 放大</button>
-          <button class="btn btn-sm btn-ghost" onclick="webPtzMove(0, 0, -0.5)">－ 缩小</button>
+        <div class="fullscreen-controls" id="webFullscreenControls" style="display:none;">
+          <button class="btn btn-sm btn-active" onclick="setWebFocusedCamera(null)">← 返回多宫格</button>
+          <button class="btn btn-sm btn-ghost" onclick="stepWebFocusedCamera(-1)">◀ 上一路</button>
+          <button class="btn btn-sm btn-ghost" onclick="stepWebFocusedCamera(1)">下一路 ▶</button>
+          <button class="btn btn-sm btn-ghost" onclick="syncFocusedToTv()">同步电视聚焦此路</button>
         </div>
-        <div class="wall-group" id="webPtzPresets" style="justify-content:center;"></div>
-      </div>
-    </div>
 
-    <!-- ONVIF Auto Discovery Card -->
-    <div class="card">
-      <div class="card-title">
-        <span>ONVIF 局域网自动发现与接入</span>
-        <button class="btn btn-sm btn-active" id="onvifScanBtn" type="button" onclick="scanOnvifDevices()">扫描局域网摄像头</button>
-      </div>
-      <div id="onvifDiscoveredList" class="preset-row" style="margin-bottom:10px;">
-        <span style="font-size:12px; color:var(--muted);">支持海康、TP-Link、小米等 ONVIF 设备，点击上方「扫描」即可自动发现并拉取主/子码流与云台</span>
-      </div>
-      <div class="row-2 form-row">
-        <div>
-          <label for="onvifXAddr">ONVIF 服务地址</label>
-          <input id="onvifXAddr" type="text" placeholder="http://192.168.1.x/onvif/device_service" />
-        </div>
-        <div>
-          <label for="onvifName">显示名称（可留空自动识别）</label>
-          <input id="onvifName" type="text" placeholder="例如：客厅云台" />
+        <div class="fullscreen-controls" id="webPtzControls" style="display:none; flex-direction:column; gap:8px;">
+          <div style="display:flex; flex-wrap:wrap; gap:6px; justify-content:center; align-items:center;">
+            <span class="badge">ONVIF 云台控制</span>
+            <button class="btn btn-sm btn-ghost" onclick="webPtzMove(0, 0.5, 0)">▲ 上</button>
+            <button class="btn btn-sm btn-ghost" onclick="webPtzMove(0, -0.5, 0)">▼ 下</button>
+            <button class="btn btn-sm btn-ghost" onclick="webPtzMove(-0.5, 0, 0)">◀ 左</button>
+            <button class="btn btn-sm btn-ghost" onclick="webPtzMove(0.5, 0, 0)">▶ 右</button>
+            <button class="btn btn-sm btn-danger" onclick="webPtzStop()">■ 停止</button>
+            <button class="btn btn-sm btn-ghost" onclick="webPtzMove(0, 0, 0.5)">＋ 放大</button>
+            <button class="btn btn-sm btn-ghost" onclick="webPtzMove(0, 0, -0.5)">－ 缩小</button>
+          </div>
+          <div id="webPtzPresets" style="display:flex; flex-wrap:wrap; gap:6px; justify-content:center;"></div>
         </div>
       </div>
-      <div class="row-2 form-row">
-        <div>
-          <label for="onvifUser">ONVIF 用户名</label>
-          <input id="onvifUser" type="text" value="admin" />
-        </div>
-        <div>
-          <label for="onvifPass">ONVIF 密码</label>
-          <input id="onvifPass" type="password" placeholder="摄像头管理密码" />
-        </div>
-      </div>
-      <button class="btn btn-primary" id="onvifProbeBtn" type="button" onclick="probeAndSaveOnvif()">自动探测主/子码流并接入电视</button>
-    </div>
+    </section>
 
-    <div class="two-col">
-      <!-- Add Camera -->
-      <div class="card" id="addCameraCard">
+    <!-- TAB 2: Camera List & Sort -->
+    <section class="tab-panel" id="panel-cameras">
+      <div class="card">
         <div class="card-title">
-          <span>添加摄像头</span>
+          <span>摄像头列表与排序 (<span id="camCount">0</span>)</span>
+          <div style="display:flex; gap:8px; align-items:center;">
+            <button class="btn btn-sm btn-active" type="button" onclick="switchMainTab('add'); switchAddMode('manual');">＋ 添加新摄像头</button>
+            <button class="btn btn-sm btn-ghost" type="button" onclick="switchMainTab('add'); switchAddMode('onvif');">📡 扫描 ONVIF</button>
+          </div>
+        </div>
+        <p class="card-desc">列表从上到下的顺序对应电视多宫格的通道顺序，可随时上移、下移、置顶或隐藏。</p>
+        <div id="cameraList" class="cam-list"></div>
+      </div>
+    </section>
+
+    <!-- TAB 3: Add / ONVIF Scan / Batch Import -->
+    <section class="tab-panel" id="panel-add">
+      <div class="sub-tabs" role="tablist">
+        <button class="sub-tab-btn active" data-addmode="onvif" onclick="switchAddMode('onvif')">📡 ONVIF 自动扫描（推荐）</button>
+        <button class="sub-tab-btn" data-addmode="manual" onclick="switchAddMode('manual')">✏️ 手动填写 RTSP 地址</button>
+        <button class="sub-tab-btn" data-addmode="batch" onclick="switchAddMode('batch')">📦 批量导入 / 导出</button>
+      </div>
+
+      <!-- Mode 1: ONVIF Discovery -->
+      <div class="card add-subpanel active" id="addpanel-onvif">
+        <div class="card-title">
+          <span>ONVIF 局域网自动发现与接入</span>
+          <button class="btn btn-sm btn-active" id="onvifScanBtn" type="button" onclick="scanOnvifDevices()">扫描局域网设备</button>
+        </div>
+        <p class="card-desc">自动发现海康、TP-Link、小米等 ONVIF 摄像头，一键拉取主/子码流和云台控制参数。</p>
+        <div id="onvifDiscoveredList" class="preset-row" style="margin-bottom:12px;">
+          <span style="font-size:12px; color:var(--muted);">点击右上角「扫描局域网设备」开始搜索，或直接在下方填写 ONVIF 服务地址</span>
+        </div>
+        <div class="row-2 form-row">
+          <div>
+            <label for="onvifXAddr">ONVIF 服务地址</label>
+            <input id="onvifXAddr" type="text" placeholder="http://192.168.1.x/onvif/device_service" />
+          </div>
+          <div>
+            <label for="onvifName">显示名称（可留空自动识别）</label>
+            <input id="onvifName" type="text" placeholder="例如：客厅云台" />
+          </div>
+        </div>
+        <div class="row-2 form-row">
+          <div>
+            <label for="onvifUser">ONVIF 用户名</label>
+            <input id="onvifUser" type="text" value="admin" />
+          </div>
+          <div>
+            <label for="onvifPass">ONVIF 密码</label>
+            <input id="onvifPass" type="password" placeholder="摄像头管理密码" />
+          </div>
+        </div>
+        <button class="btn btn-primary" id="onvifProbeBtn" type="button" onclick="probeAndSaveOnvif()">自动探测主/子码流并接入电视</button>
+      </div>
+
+      <!-- Mode 2: Manual RTSP Add -->
+      <div class="card add-subpanel" id="addpanel-manual">
+        <div class="card-title">
+          <span>手动添加 RTSP 摄像头</span>
           <span class="badge">实时同步电视</span>
         </div>
         <div class="form-row">
-          <label>常用品牌 RTSP 格式快捷模板（点击填入，请修改 IP 与账号密码）</label>
+          <label>常用品牌地址模板（点击自动填入，再按实际 IP 与密码修改）</label>
           <div class="preset-row">
             <button class="chip" type="button" onclick="applyPreset('海康威视', 'rtsp://admin:123456@192.168.1.64:554/h264/ch1/main/av_stream')">海康主码流</button>
             <button class="chip" type="button" onclick="applyPreset('海康子码流', 'rtsp://admin:123456@192.168.1.64:554/h264/ch1/sub/av_stream')">海康子码流</button>
@@ -540,21 +694,27 @@ object LanWebUiHtml {
             <button class="chip" type="button" onclick="applyPreset('宇视', 'rtsp://admin:123456@192.168.1.120:554/video1')">宇视</button>
           </div>
         </div>
-        <div class="form-row">
-          <label for="addName">摄像头名称</label>
-          <input id="addName" type="text" placeholder="例如：大门入口、客厅、车库" />
-        </div>
-        <div class="form-row">
-          <label for="addUrl">RTSP 流地址</label>
-          <input id="addUrl" type="text" placeholder="rtsp://用户名:密码@192.168.1.x:554/..." />
-        </div>
         <div class="row-2 form-row">
+          <div>
+            <label for="addName">摄像头名称</label>
+            <input id="addName" type="text" placeholder="例如：大门入口、客厅、车库" />
+          </div>
           <div>
             <label for="addTcp">传输协议</label>
             <select id="addTcp">
               <option value="true">TCP (推荐，抗丢包)</option>
               <option value="false">UDP (超低延迟)</option>
             </select>
+          </div>
+        </div>
+        <div class="form-row">
+          <label for="addUrl">RTSP 主码流地址</label>
+          <input id="addUrl" type="text" placeholder="rtsp://用户名:密码@192.168.1.x:554/..." />
+        </div>
+        <div class="row-2 form-row">
+          <div>
+            <label for="addSubUrl">RTSP 子码流地址（可选，多宫格优先用）</label>
+            <input id="addSubUrl" type="text" placeholder="留空则始终使用主码流" />
           </div>
           <div>
             <label for="addEnabled">默认状态</label>
@@ -567,53 +727,239 @@ object LanWebUiHtml {
         <button class="btn btn-primary" type="button" onclick="addCamera()">添加并同步到电视</button>
       </div>
 
-      <!-- Batch Import/Export -->
-      <div class="card">
+      <!-- Mode 3: Batch Import/Export -->
+      <div class="card add-subpanel" id="addpanel-batch">
         <div class="card-title">
-          <span>批量导入 / 导出</span>
-          <button class="btn btn-sm btn-ghost" type="button" onclick="exportCameras()">导出 JSON</button>
+          <span>批量导入 / 导出配置</span>
+          <button class="btn btn-sm btn-ghost" type="button" onclick="exportCameras()">导出当前配置 JSON</button>
         </div>
         <div class="form-row">
           <label for="batchInput">每行一个（格式：名称,rtsp://地址）或粘贴导出的 JSON 数组</label>
-          <textarea id="batchInput" rows="7" placeholder="大门口,rtsp://admin:123456@192.168.1.64:554/h264/ch1/sub/av_stream&#10;客厅,rtsp://admin:123456@192.168.1.65:554/stream2"></textarea>
+          <textarea id="batchInput" rows="8" placeholder="大门口,rtsp://admin:123456@192.168.1.64:554/h264/ch1/sub/av_stream&#10;客厅,rtsp://admin:123456@192.168.1.65:554/stream2"></textarea>
         </div>
         <div class="row-2">
           <button class="btn btn-ghost" type="button" onclick="batchImport(false)">追加导入</button>
-          <button class="btn btn-danger" type="button" onclick="batchImport(true)">覆盖导入</button>
+          <button class="btn btn-danger" type="button" onclick="batchImport(true)">覆盖原有列表并导入</button>
         </div>
       </div>
-    </div>
+    </section>
 
-    <!-- Camera List & Sort -->
-    <div class="card">
-      <div class="card-title">
-        <span>摄像头列表与排序 (<span id="camCount">0</span>)</span>
-        <span style="font-size:12px; color:var(--muted);">按顺序填入电视宫格</span>
-      </div>
-      <div id="cameraList" class="cam-list"></div>
-    </div>
+    <!-- TAB 4: Categorized TV & System Settings -->
+    <section class="tab-panel" id="panel-settings">
+      <div class="settings-grid">
+        <!-- Category 1: Display & Layout -->
+        <div class="card">
+          <div class="card-title">
+            <span>1. 画面与显示设置</span>
+            <span class="badge">同步电视</span>
+          </div>
+          <div class="setting-item">
+            <div class="setting-info">
+              <div class="setting-title">电视默认宫格布局</div>
+              <div class="setting-sub">切换后电视立即改变分屏网格</div>
+            </div>
+            <div class="setting-control">
+              <select id="setGridModeSelect" onchange="updateSettings({ gridMode: this.value })">
+                <option value="1">1 宫格 (全屏)</option>
+                <option value="2">2 分屏</option>
+                <option value="4">4 宫格 (2×2)</option>
+                <option value="1+5">1+5 主副屏</option>
+                <option value="6">6 宫格 (3×2)</option>
+                <option value="9">9 宫格 (3×3)</option>
+                <option value="16">16 宫格 (4×4)</option>
+              </select>
+            </div>
+          </div>
 
-    <!-- App Update & Mirror Config -->
-    <div class="card">
-      <div class="card-title">
-        <span>电视应用检查更新</span>
-        <span class="badge" id="appVersionBadge">v-</span>
-      </div>
-      <div class="row-2 form-row">
-        <div>
-          <label for="updateMirrorInput">下载加速镜像前缀（留空自动优选 gh-proxy.org / ghfast.top / gh-proxy.com）</label>
-          <input id="updateMirrorInput" type="text" placeholder="留空自动优选，或填 direct 强制直连" />
+          <div class="setting-item">
+            <div class="setting-info">
+              <div class="setting-title">视频画面填充比例</div>
+              <div class="setting-sub">适应黑边保留完整画面，或裁剪铺满格位</div>
+            </div>
+            <div class="setting-control">
+              <select id="scaleModeSelect" onchange="updateSettings({ scaleMode: this.value })">
+                <option value="fit">完整适应 (保持比例)</option>
+                <option value="fill">铺满画面 (自动裁剪)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="setting-item">
+            <div class="setting-info">
+              <div class="setting-title">多页自动轮巡间隔</div>
+              <div class="setting-sub">摄像头总数超过单页格数时自动翻页</div>
+            </div>
+            <div class="setting-control">
+              <select id="carouselIntervalSelect" onchange="updateSettings({ carouselIntervalSec: Number(this.value) })">
+                <option value="0">关闭轮巡</option>
+                <option value="15">每 15 秒</option>
+                <option value="30">每 30 秒</option>
+                <option value="60">每 60 秒</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="setting-item">
+            <div class="setting-info">
+              <div class="setting-title">显示角标信息 (OSD)</div>
+              <div class="setting-sub">显示通道编号、名称、协议和分辨率</div>
+            </div>
+            <div class="setting-control">
+              <button class="btn btn-sm btn-ghost" id="osdToggleBtn" onclick="toggleOsdSetting()">开启</button>
+            </div>
+          </div>
+
+          <div class="setting-item">
+            <div class="setting-info">
+              <div class="setting-title">顶部工具栏时钟与屏幕常亮</div>
+              <div class="setting-sub">防止电视监控期间休眠息屏</div>
+            </div>
+            <div class="setting-control" style="display:flex; gap:6px;">
+              <button class="btn btn-sm btn-ghost" id="clockToggleBtn" onclick="toggleClockSetting()">时钟</button>
+              <button class="btn btn-sm btn-ghost" id="keepScreenBtn" onclick="toggleKeepScreenSetting()">常亮</button>
+            </div>
+          </div>
         </div>
-        <div>
-          <label for="updateTokenInput">GitHub 访问令牌（可选，私有仓库时填写）</label>
-          <input id="updateTokenInput" type="password" placeholder="留空则保持当前配置" />
+
+        <!-- Category 2: Stream & Audio -->
+        <div class="card">
+          <div class="card-title">
+            <span>2. 码流、声音与断流重连</span>
+            <span class="badge">电视策略</span>
+          </div>
+          <div class="setting-item">
+            <div class="setting-info">
+              <div class="setting-title">多宫格自动使用子码流</div>
+              <div class="setting-sub">多画面时优先用子码流省带宽，全屏自动切主码流</div>
+            </div>
+            <div class="setting-control">
+              <button class="btn btn-sm btn-ghost" id="subStreamToggleBtn" onclick="toggleSubStreamSetting()">已开启</button>
+            </div>
+          </div>
+
+          <div class="setting-item">
+            <div class="setting-info">
+              <div class="setting-title">多画面声音策略</div>
+              <div class="setting-sub">控制电视扬声器输出哪些通道音频</div>
+            </div>
+            <div class="setting-control">
+              <select id="audioModeSelect" onchange="updateSettings({ audioMode: this.value })">
+                <option value="mute">全部静音</option>
+                <option value="focused">仅聚焦窗口有声</option>
+                <option value="all">全部开启声音</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="setting-item">
+            <div class="setting-info">
+              <div class="setting-title">断流自动重连</div>
+              <div class="setting-sub">网络波动或摄像头重启后自动恢复</div>
+            </div>
+            <div class="setting-control">
+              <button class="btn btn-sm btn-ghost" id="autoReconnectBtn" onclick="toggleAutoReconnectSetting()">已开启</button>
+            </div>
+          </div>
+
+          <div class="setting-item">
+            <div class="setting-info">
+              <div class="setting-title">重连等待间隔</div>
+              <div class="setting-sub">断开后延迟多久发起重连</div>
+            </div>
+            <div class="setting-control">
+              <select id="reconnectDelaySelect" onchange="updateSettings({ reconnectDelaySec: Number(this.value) })">
+                <option value="3">3 秒</option>
+                <option value="5">5 秒</option>
+                <option value="10">10 秒</option>
+                <option value="15">15 秒</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- Category 3: Floating Window Defaults -->
+        <div class="card">
+          <div class="card-title">
+            <span>3. 单路悬浮窗默认参数</span>
+            <span class="badge">实时生效</span>
+          </div>
+          <div class="setting-item">
+            <div class="setting-info">
+              <div class="setting-title">悬浮窗停靠位置</div>
+              <div class="setting-sub">正在悬浮播放时会即时移动过去</div>
+            </div>
+            <div class="setting-control">
+              <select id="floatingCornerSelect" onchange="updateSettings({ floatingCorner: this.value })">
+                <option value="top_left">左上角</option>
+                <option value="top_right">右上角</option>
+                <option value="bottom_left">左下角</option>
+                <option value="bottom_right">右下角</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="setting-item">
+            <div class="setting-info">
+              <div class="setting-title">悬浮窗尺寸</div>
+              <div class="setting-sub">按 16:9 比例缩放显示</div>
+            </div>
+            <div class="setting-control">
+              <select id="floatingSizeSelect" onchange="updateSettings({ floatingWindowSize: this.value })">
+                <option value="small">小窗 (240×135)</option>
+                <option value="medium">中窗 (320×180)</option>
+                <option value="large">大窗 (420×236)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="setting-item">
+            <div class="setting-info">
+              <div class="setting-title">悬浮窗透明度</div>
+              <div class="setting-sub">降低透明度可减少遮挡其他应用画面</div>
+            </div>
+            <div class="setting-control">
+              <select id="floatingOpacitySelect" onchange="updateSettings({ floatingOpacityPercent: Number(this.value) })">
+                <option value="100">100% 不透</option>
+                <option value="85">85%</option>
+                <option value="70">70%</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="setting-item">
+            <div class="setting-info">
+              <div class="setting-title">悬浮窗声音、角标与码流</div>
+              <div class="setting-sub">一键开关小窗静音、名称显示与子码流</div>
+            </div>
+            <div class="setting-control" style="display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end;">
+              <button class="btn btn-sm btn-ghost" id="floatingMuteBtn" onclick="toggleFloatingSetting('floatingMuted')">静音</button>
+              <button class="btn btn-sm btn-ghost" id="floatingOsdBtn" onclick="toggleFloatingSetting('floatingShowOsd')">角标</button>
+              <button class="btn btn-sm btn-ghost" id="floatingSubBtn" onclick="toggleFloatingSetting('floatingUseSubStream')">子码流</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Category 4: App Update & Mirror Config -->
+        <div class="card">
+          <div class="card-title">
+            <span>4. 软件版本与更新配置</span>
+            <span class="badge" id="appVersionBadge">v-</span>
+          </div>
+          <div class="form-row">
+            <label for="updateMirrorInput">下载加速镜像前缀（留空自动优选 gh-proxy.org / ghfast.top / gh-proxy.com）</label>
+            <input id="updateMirrorInput" type="text" placeholder="留空自动优选，或填 direct 强制直连" />
+          </div>
+          <div class="form-row">
+            <label for="updateTokenInput">GitHub 访问令牌（可选，私有仓库时填写）</label>
+            <input id="updateTokenInput" type="password" placeholder="留空则保持当前配置" />
+          </div>
+          <div class="row-2" style="margin-top:12px;">
+            <button class="btn btn-ghost" type="button" onclick="saveUpdateConfig()">保存更新配置</button>
+            <button class="btn btn-primary" type="button" onclick="triggerTvUpdateCheck()">让电视立即检查更新</button>
+          </div>
         </div>
       </div>
-      <div class="row-2">
-        <button class="btn btn-ghost" type="button" onclick="saveUpdateConfig()">保存更新配置</button>
-        <button class="btn btn-primary" type="button" onclick="triggerTvUpdateCheck()">让电视立即检查更新</button>
-      </div>
-    </div>
+    </section>
   </div>
 
   <!-- Edit Modal -->
@@ -683,6 +1029,7 @@ object LanWebUiHtml {
 
     let state = { cameras: [], settings: {}, serverInfo: {} };
     let accessPin = localStorage.getItem('tv_monitor_pin') || '';
+    let activeMainTab = 'live';
     let syncWithTv = true;
     let webGridMode = null;
     let webPage = 0;
@@ -695,6 +1042,29 @@ object LanWebUiHtml {
     let liveStatusMap = {};
     let fpsTimestamps = [];
     const textDecoder = new TextDecoder('utf-8');
+
+    function switchMainTab(tab) {
+      activeMainTab = tab;
+      document.querySelectorAll('.nav-tab').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.tab === tab);
+      });
+      document.querySelectorAll('.tab-panel').forEach(p => {
+        p.classList.toggle('active', p.id === 'panel-' + tab);
+      });
+      restartLiveLoop();
+    }
+
+    function switchAddMode(mode) {
+      document.querySelectorAll('.sub-tab-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.addmode === mode);
+      });
+      document.querySelectorAll('.add-subpanel').forEach(p => {
+        p.classList.toggle('active', p.id === 'addpanel-' + mode);
+      });
+      if (mode === 'manual') {
+        setTimeout(() => { document.getElementById('addName').focus(); }, 60);
+      }
+    }
 
     function showToast(msg) {
       const el = document.getElementById('toast');
@@ -775,6 +1145,13 @@ object LanWebUiHtml {
       }
     }
 
+    function setToggleBtn(id, active, trueText, falseText) {
+      const btn = document.getElementById(id);
+      if (!btn) return;
+      btn.className = 'btn btn-sm ' + (active ? 'btn-active' : 'btn-ghost');
+      btn.textContent = active ? trueText : falseText;
+    }
+
     function render() {
       const cams = state.cameras || [];
       const enabledCams = getEnabledCameras();
@@ -783,6 +1160,7 @@ object LanWebUiHtml {
       document.getElementById('serverSubtitle').textContent =
         (info.deviceName || 'Android TV') + ' · 已启用 ' + enabledCams.length + '/' + cams.length + ' 路';
       document.getElementById('camCount').textContent = String(cams.length);
+      document.getElementById('camCountTab').textContent = String(cams.length);
       document.getElementById('appVersionBadge').textContent =
         'v' + (info.versionName || '1.0') + ' (Build ' + (info.versionCode || 1) + ')' + (settings.hasUpdateAuthToken ? ' · 已配令牌' : '');
       const mirrorEl = document.getElementById('updateMirrorInput');
@@ -796,17 +1174,25 @@ object LanWebUiHtml {
       if (webPage < 0) webPage = 0;
       document.getElementById('pageBadge').textContent = (webPage + 1) + ' / ' + totalPages;
 
+      // Sync Settings Controls
+      document.getElementById('setGridModeSelect').value = settings.gridMode || '4';
       document.getElementById('scaleModeSelect').value = settings.scaleMode || 'fit';
+      document.getElementById('carouselIntervalSelect').value = String(settings.carouselIntervalSec || 0);
       document.getElementById('audioModeSelect').value = settings.audioMode || 'mute';
-      const osdBtn = document.getElementById('osdToggleBtn');
-      const showOsd = settings.showOsdOverlay !== false;
-      osdBtn.className = 'btn btn-sm ' + (showOsd ? 'btn-active' : 'btn-ghost');
-      osdBtn.textContent = showOsd ? 'OSD角标: 开' : 'OSD角标: 关';
+      document.getElementById('reconnectDelaySelect').value = String(settings.reconnectDelaySec || 5);
+      document.getElementById('floatingCornerSelect').value = settings.floatingCorner || 'top_right';
+      document.getElementById('floatingSizeSelect').value = settings.floatingWindowSize || 'medium';
+      document.getElementById('floatingOpacitySelect').value = String(settings.floatingOpacityPercent || 100);
 
-      const subBtn = document.getElementById('subStreamToggleBtn');
-      const preferSub = settings.preferSubStreamInGrid !== false;
-      subBtn.className = 'btn btn-sm ' + (preferSub ? 'btn-active' : 'btn-ghost');
-      subBtn.textContent = preferSub ? '多宫格: 子码流' : '多宫格: 主码流';
+      setToggleBtn('osdToggleBtn', settings.showOsdOverlay !== false, '已开启', '已隐藏');
+      setToggleBtn('clockToggleBtn', settings.showClockHud !== false, '时钟: 开', '时钟: 关');
+      setToggleBtn('keepScreenBtn', settings.keepScreenOn !== false, '常亮: 开', '常亮: 关');
+      setToggleBtn('subStreamToggleBtn', settings.preferSubStreamInGrid !== false, '已开启', '已关闭');
+      setToggleBtn('autoReconnectBtn', settings.autoReconnect !== false, '已开启', '已关闭');
+
+      setToggleBtn('floatingMuteBtn', settings.floatingMuted !== false, '声音: 静音', '声音: 开启');
+      setToggleBtn('floatingOsdBtn', settings.floatingShowOsd !== false, '角标: 开', '角标: 关');
+      setToggleBtn('floatingSubBtn', settings.floatingUseSubStream === true, '码流: 子码流', '码流: 主码流');
 
       const gridContainer = document.getElementById('gridButtons');
       gridContainer.replaceChildren();
@@ -937,8 +1323,8 @@ object LanWebUiHtml {
       const tile = document.createElement('div');
       tile.className = 'stream-tile empty-tile';
       tile.onclick = () => {
-        document.getElementById('addCameraCard').scrollIntoView({ behavior: 'smooth' });
-        document.getElementById('addName').focus();
+        switchMainTab('add');
+        switchAddMode('manual');
       };
       const icon = document.createElement('div');
       icon.style.fontSize = compact ? '16px' : '22px';
@@ -1000,7 +1386,7 @@ object LanWebUiHtml {
       if (cams.length === 0) {
         const empty = document.createElement('div');
         empty.className = 'empty';
-        empty.textContent = '暂无摄像头，请在上方填写名称和 RTSP 地址添加';
+        empty.textContent = '暂无摄像头，请点击右上角「添加新摄像头」或「扫描 ONVIF」接入';
         listEl.appendChild(empty);
         return;
       }
@@ -1040,8 +1426,8 @@ object LanWebUiHtml {
         actions.className = 'cam-actions';
 
         const btnWebFocus = mkBtn('网页看大图', 'btn-active', () => {
+          switchMainTab('live');
           setWebFocusedCamera(cam.id);
-          document.getElementById('monitorWallCard').scrollIntoView({ behavior: 'smooth' });
         });
         btnWebFocus.disabled = !cam.enabled;
         const btnFocus = mkBtn('电视聚焦', 'btn-ghost', () => sendControl({ focusedCameraId: cam.id }));
@@ -1076,8 +1462,8 @@ object LanWebUiHtml {
         try { activeAbort.abort(); } catch (_) {}
         activeAbort = null;
       }
-      if (!previewEnabled || document.hidden) {
-        updateFpsBadge('已暂停');
+      if (!previewEnabled || document.hidden || activeMainTab !== 'live') {
+        updateFpsBadge(activeMainTab !== 'live' ? '后台待机' : '已暂停', true);
         return;
       }
       const visible = getVisibleCameras();
@@ -1097,7 +1483,7 @@ object LanWebUiHtml {
     }
 
     async function runLiveLoop(token) {
-      while (token === streamLoopToken && previewEnabled && !document.hidden) {
+      while (token === streamLoopToken && previewEnabled && !document.hidden && activeMainTab === 'live') {
         const visible = getVisibleCameras();
         if (visible.length === 0) break;
         const ids = visible.map(c => c.id).join(',');
@@ -1303,6 +1689,31 @@ object LanWebUiHtml {
       updateSettings({ showOsdOverlay: !cur });
     }
 
+    function toggleClockSetting() {
+      const cur = state.settings && state.settings.showClockHud !== false;
+      updateSettings({ showClockHud: !cur });
+    }
+
+    function toggleKeepScreenSetting() {
+      const cur = state.settings && state.settings.keepScreenOn !== false;
+      updateSettings({ keepScreenOn: !cur });
+    }
+
+    function toggleAutoReconnectSetting() {
+      const cur = state.settings && state.settings.autoReconnect !== false;
+      updateSettings({ autoReconnect: !cur });
+    }
+
+    function toggleFloatingSetting(key) {
+      const settings = state.settings || {};
+      const cur = key === 'floatingUseSubStream'
+        ? settings[key] === true
+        : settings[key] !== false;
+      const patch = {};
+      patch[key] = !cur;
+      updateSettings(patch);
+    }
+
     function toggleBrowserFullscreen() {
       const stage = document.getElementById('wallStage');
       if (!document.fullscreenElement) {
@@ -1327,17 +1738,20 @@ object LanWebUiHtml {
     async function addCamera() {
       const name = document.getElementById('addName').value.trim();
       const rtspUrl = document.getElementById('addUrl').value.trim();
+      const subRtspUrl = document.getElementById('addSubUrl').value.trim();
       const useTcp = document.getElementById('addTcp').value === 'true';
       const enabled = document.getElementById('addEnabled').value === 'true';
       try {
         await apiFetch('/api/cameras', {
           method: 'POST',
-          body: JSON.stringify({ name, rtspUrl, useTcp, enabled })
+          body: JSON.stringify({ name, rtspUrl, subRtspUrl, useTcp, enabled })
         });
         document.getElementById('addName').value = '';
         document.getElementById('addUrl').value = '';
+        document.getElementById('addSubUrl').value = '';
         showToast('已添加并同步到电视');
         await loadState();
+        switchMainTab('cameras');
       } catch (e) { showToast(e.message); }
     }
 
@@ -1510,7 +1924,7 @@ object LanWebUiHtml {
         showToast('扫描失败: ' + e.message);
       } finally {
         btn.disabled = false;
-        btn.textContent = '扫描局域网摄像头';
+        btn.textContent = '扫描局域网设备';
       }
     }
 
@@ -1530,6 +1944,7 @@ object LanWebUiHtml {
         });
         showToast('已接入「' + res.name + '」' + (res.subRtspUrl ? '（双码流）' : '') + (res.ptzSupported ? ' · 云台就绪' : ''));
         await loadState();
+        switchMainTab('cameras');
       } catch (e) {
         showToast('探测失败: ' + e.message);
       } finally {
@@ -1624,6 +2039,7 @@ object LanWebUiHtml {
         });
         showToast('成功导入 ' + res.imported + ' 路摄像头');
         await loadState();
+        switchMainTab('cameras');
       } catch (e) { showToast('导入失败: ' + e.message); }
     }
 
