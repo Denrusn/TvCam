@@ -36,6 +36,7 @@ data class MonitorSettings(
   val updateMirrorPrefix: String = "",
   val updateAuthToken: String = "",
   val preferSubStreamInGrid: Boolean = true,
+  val preferSoftwareDecodingInGrid: Boolean = false,
   val floatingCorner: FloatingCorner = FloatingCorner.TOP_RIGHT,
   val floatingWindowSize: FloatingWindowSize = FloatingWindowSize.MEDIUM,
   val floatingOpacityPercent: Int = 100,
@@ -63,6 +64,7 @@ class MonitorSettingsRepository(private val context: Context) {
     val UPDATE_MIRROR_PREFIX = stringPreferencesKey("update_mirror_prefix")
     val UPDATE_AUTH_TOKEN = stringPreferencesKey("update_auth_token")
     val PREFER_SUB_STREAM_IN_GRID = booleanPreferencesKey("prefer_sub_stream_in_grid")
+    val PREFER_SOFTWARE_DECODING_IN_GRID = booleanPreferencesKey("prefer_software_decoding_in_grid")
     val FLOATING_CORNER = stringPreferencesKey("floating_corner")
     val FLOATING_WINDOW_SIZE = stringPreferencesKey("floating_window_size")
     val FLOATING_OPACITY_PERCENT = intPreferencesKey("floating_opacity_percent")
@@ -90,6 +92,7 @@ class MonitorSettingsRepository(private val context: Context) {
         updateMirrorPrefix = prefs[Keys.UPDATE_MIRROR_PREFIX] ?: "",
         updateAuthToken = prefs[Keys.UPDATE_AUTH_TOKEN] ?: "",
         preferSubStreamInGrid = prefs[Keys.PREFER_SUB_STREAM_IN_GRID] ?: true,
+        preferSoftwareDecodingInGrid = prefs[Keys.PREFER_SOFTWARE_DECODING_IN_GRID] ?: false,
         floatingCorner = FloatingCorner.fromCode(prefs[Keys.FLOATING_CORNER]),
         floatingWindowSize = FloatingWindowSize.fromCode(prefs[Keys.FLOATING_WINDOW_SIZE]),
         floatingOpacityPercent = (prefs[Keys.FLOATING_OPACITY_PERCENT] ?: 100).coerceIn(50, 100),
@@ -162,6 +165,10 @@ class MonitorSettingsRepository(private val context: Context) {
 
   suspend fun setPreferSubStreamInGrid(preferSub: Boolean) {
     context.monitorDataStore.edit { it[Keys.PREFER_SUB_STREAM_IN_GRID] = preferSub }
+  }
+
+  suspend fun setPreferSoftwareDecodingInGrid(enabled: Boolean) {
+    context.monitorDataStore.edit { it[Keys.PREFER_SOFTWARE_DECODING_IN_GRID] = enabled }
   }
 
   suspend fun setFloatingCorner(corner: FloatingCorner) {

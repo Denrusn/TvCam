@@ -97,6 +97,7 @@ fun SettingsOverlay(
   onSelectAudio: (AudioMode) -> Unit,
   onSelectScale: (ScaleMode) -> Unit,
   onTogglePreferSubStream: (Boolean) -> Unit,
+  onTogglePreferSoftwareDecoding: (Boolean) -> Unit,
   onToggleAutoReconnect: (Boolean) -> Unit,
   onSelectReconnectDelay: (Int) -> Unit,
   onSelectCarouselInterval: (Int) -> Unit,
@@ -244,6 +245,7 @@ fun SettingsOverlay(
                   onSelectAudio = onSelectAudio,
                   onSelectScale = onSelectScale,
                   onTogglePreferSubStream = onTogglePreferSubStream,
+                  onTogglePreferSoftwareDecoding = onTogglePreferSoftwareDecoding,
                   onToggleAutoReconnect = onToggleAutoReconnect,
                   onSelectReconnectDelay = onSelectReconnectDelay,
                   onSelectCarouselInterval = onSelectCarouselInterval,
@@ -298,6 +300,7 @@ fun SettingsOverlay(
                   onSelectAudio = onSelectAudio,
                   onSelectScale = onSelectScale,
                   onTogglePreferSubStream = onTogglePreferSubStream,
+                  onTogglePreferSoftwareDecoding = onTogglePreferSoftwareDecoding,
                   onToggleAutoReconnect = onToggleAutoReconnect,
                   onSelectReconnectDelay = onSelectReconnectDelay,
                   onSelectCarouselInterval = onSelectCarouselInterval,
@@ -333,6 +336,7 @@ private fun SettingsCategoryDetailPane(
   onSelectAudio: (AudioMode) -> Unit,
   onSelectScale: (ScaleMode) -> Unit,
   onTogglePreferSubStream: (Boolean) -> Unit,
+  onTogglePreferSoftwareDecoding: (Boolean) -> Unit,
   onToggleAutoReconnect: (Boolean) -> Unit,
   onSelectReconnectDelay: (Int) -> Unit,
   onSelectCarouselInterval: (Int) -> Unit,
@@ -424,6 +428,12 @@ private fun SettingsCategoryDetailPane(
           subtitle = "4/6/9/16 宫格优先播放低带宽子码流，全屏或1宫格自动切高清主码流",
           checked = settings.preferSubStreamInGrid,
           onCheckedChange = onTogglePreferSubStream,
+        )
+        TvSettingSwitchRow(
+          title = "多宫格优先软件解码",
+          subtitle = "试验选项：优先使用电视系统的 H.264 软解码器；不改码流，可能增加 CPU 负载",
+          checked = settings.preferSoftwareDecodingInGrid,
+          onCheckedChange = onTogglePreferSoftwareDecoding,
         )
 
         SettingSubLabel("多画面声音输出")

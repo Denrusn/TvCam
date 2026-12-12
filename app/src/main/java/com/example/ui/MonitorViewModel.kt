@@ -596,6 +596,10 @@ class MonitorViewModel(application: Application) : AndroidViewModel(application)
     viewModelScope.launch { settingsRepository.setPreferSubStreamInGrid(preferSub) }
   }
 
+  fun setPreferSoftwareDecodingInGrid(enabled: Boolean) {
+    viewModelScope.launch { settingsRepository.setPreferSoftwareDecodingInGrid(enabled) }
+  }
+
   fun discoverOnvifDevices() {
     if (_onvifState.value.isDiscovering) return
     viewModelScope.launch {

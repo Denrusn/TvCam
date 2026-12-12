@@ -372,6 +372,7 @@ private fun GridSlotContent(
       onFocusChanged = { focused -> onCameraFocusChanged(camera.id, focused) },
       modifier = modifier,
       streamUrl = camera.effectiveStreamUrl(preferSubStream = preferSubStream),
+      preferSoftwareDecoding = settings.preferSoftwareDecodingInGrid && settings.gridMode != GridLayoutMode.ONE,
     )
   }
 }

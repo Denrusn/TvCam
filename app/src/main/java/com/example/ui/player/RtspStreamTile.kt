@@ -54,12 +54,16 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.rtsp.RtspMediaSource
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
@@ -96,33 +100,37 @@ fun RtspStreamTile(
   onFocusChanged: (Boolean) -> Unit,
   modifier: Modifier = Modifier,
   streamUrl: String = camera.rtspUrl,
+  preferSoftwareDecoding: Boolean = false,
 ) {
   val context = LocalContext.current
   val lifecycleOwner = LocalLifecycleOwner.current
 
-  var status by remember(camera.id, streamUrl, camera.useTcp) {
+  var status by remember(camera.id, streamUrl, camera.useTcp, preferSoftwareDecoding) {
     mutableStateOf(StreamStatus.CONNECTING)
   }
-  var errorText by remember(camera.id, streamUrl, camera.useTcp) {
+  var errorText by remember(camera.id, streamUrl, camera.useTcp, preferSoftwareDecoding) {
     mutableStateOf<String?>(null)
   }
-  var resolutionLabel by remember(camera.id, streamUrl, camera.useTcp) {
+  var activeDecoderName by remember(camera.id, streamUrl, camera.useTcp, preferSoftwareDecoding) {
     mutableStateOf<String?>(null)
   }
-  var videoWidth by remember(camera.id, streamUrl, camera.useTcp) {
+  var resolutionLabel by remember(camera.id, streamUrl, camera.useTcp, preferSoftwareDecoding) {
+    mutableStateOf<String?>(null)
+  }
+  var videoWidth by remember(camera.id, streamUrl, camera.useTcp, preferSoftwareDecoding) {
     mutableIntStateOf(0)
   }
-  var videoHeight by remember(camera.id, streamUrl, camera.useTcp) {
+  var videoHeight by remember(camera.id, streamUrl, camera.useTcp, preferSoftwareDecoding) {
     mutableIntStateOf(0)
   }
-  var retryNonce by remember(camera.id, streamUrl, camera.useTcp) {
+  var retryNonce by remember(camera.id, streamUrl, camera.useTcp, preferSoftwareDecoding) {
     mutableIntStateOf(0)
   }
   var isTileFocused by remember { mutableStateOf(false) }
-  val playerViewRef = remember(camera.id, streamUrl, camera.useTcp) { PlayerViewRef() }
+  val playerViewRef = remember(camera.id, streamUrl, camera.useTcp, preferSoftwareDecoding) { PlayerViewRef() }
 
   val player =
-    remember(camera.id, streamUrl, camera.useTcp) {
+    remember(camera.id, streamUrl, camera.useTcp, preferSoftwareDecoding) {
       val loadControl =
         DefaultLoadControl.Builder()
           .setBufferDurationsMs(
@@ -133,7 +141,24 @@ fun RtspStreamTile(
           )
           .build()
 
-      ExoPlayer.Builder(context)
+      val builder =
+        if (preferSoftwareDecoding) {
+          val renderersFactory =
+            DefaultRenderersFactory(context)
+              .setMediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
+                val codecs = MediaCodecSelector.DEFAULT.getDecoderInfos(
+                  mimeType, requiresSecureDecoder, requiresTunnelingDecoder,
+                )
+                if (mimeType == MimeTypes.VIDEO_H264) softwareFirst(codecs) { it.softwareOnly }
+                else codecs
+              }
+              .setEnableDecoderFallback(true)
+          ExoPlayer.Builder(context, renderersFactory)
+        } else {
+          ExoPlayer.Builder(context)
+        }
+
+      builder
         .setLoadControl(loadControl)
         .build()
         .apply {
@@ -212,16 +237,26 @@ fun RtspStreamTile(
 
         override fun onPlayerError(error: PlaybackException) {
           status = StreamStatus.ERROR
-          errorText =
-            when (error.errorCode) {
-              PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "连接超时"
-              PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED -> "网络无法连接"
-              PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "认证失败或拒绝访问"
-              else -> "视频流加载失败"
-            }
+          errorText = playbackErrorLabel(error.errorCode)
+        }
+      }
+    val analyticsListener =
+      object : AnalyticsListener {
+        override fun onVideoDecoderInitialized(
+          eventTime: AnalyticsListener.EventTime,
+          decoderName: String,
+          initializedTimestampMs: Long,
+          initializationDurationMs: Long,
+        ) {
+          activeDecoderName = decoderName
+        }
+
+        override fun onVideoDecoderReleased(eventTime: AnalyticsListener.EventTime, decoderName: String) {
+          if (activeDecoderName == decoderName) activeDecoderName = null
         }
       }
     player.addListener(listener)
+    player.addAnalyticsListener(analyticsListener)
 
     val lifecycleObserver = LifecycleEventObserver { _, event ->
       when (event) {
@@ -263,6 +298,7 @@ fun RtspStreamTile(
       playerViewRef.view = null
       lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
       player.removeListener(listener)
+      player.removeAnalyticsListener(analyticsListener)
       player.release()
     }
   }
@@ -456,6 +492,23 @@ fun RtspStreamTile(
             }
           }
         }
+      }
+
+      // Keep decoder details out of other tiles, especially in the 16-camera layout.
+      val showDecoderDetails = if (isFullscreen) showOsd else focused
+      if (showDecoderDetails && activeDecoderName != null) {
+        Text(
+          text = "解码器：$activeDecoderName",
+          fontSize = if (compactMode) 10.sp else 11.sp,
+          color = Color.White,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.align(Alignment.BottomStart)
+            .padding(start = 8.dp, end = 8.dp, bottom = if (!compactMode && !isFullscreen) 30.dp else 8.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(Color.Black.copy(alpha = 0.8f))
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+        )
       }
 
       // Focus prompt for TV D-pad users (only shown in multi-grid mode, hidden in fullscreen for clean viewing)
