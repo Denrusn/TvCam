@@ -386,6 +386,5 @@ private fun GridSlotContent(
       useSurfaceView = true,
       connectDelayMs = connectDelayMs,
     )
-    )
   }
 }

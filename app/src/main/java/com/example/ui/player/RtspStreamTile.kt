@@ -351,9 +351,12 @@ fun RtspStreamTile(
       AndroidView(
         factory = { ctx ->
           val view =
-            LayoutInflater.from(ctx).inflate(R.layout.rtsp_player_view, null, false) as PlayerView
-          view.surfaceType =
-            if (useSurfaceView) PlayerView.SHOW_SURFACE_VIEW else PlayerView.SHOW_TEXTURE_VIEW
+            (LayoutInflater.from(ctx)
+              .inflate(
+                if (useSurfaceView) R.layout.rtsp_player_view_surface else R.layout.rtsp_player_view,
+                null,
+                false,
+              ) as PlayerView)
           view.player = player
           // Prevent AndroidView / PlayerView from stealing D-pad focus on Android TV
           view.isFocusable = false
