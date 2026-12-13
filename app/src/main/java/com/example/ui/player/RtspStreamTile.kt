@@ -284,7 +284,7 @@ fun RtspStreamTile(
   }
 
   DisposableEffect(player) {
-    if (player == null) return@DisposableEffect
+    if (player == null) return@DisposableEffect onDispose {}
     val listener =
       object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
