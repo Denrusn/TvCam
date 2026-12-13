@@ -208,13 +208,7 @@ private fun HeadlessRtspPlayer(
 
         override fun onPlayerError(error: PlaybackException) {
           status = StreamStatus.ERROR
-          errorText =
-            when (error.errorCode) {
-              PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "连接超时"
-              PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED -> "网络无法连接"
-              PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "认证失败或拒绝访问"
-              else -> "视频流加载失败"
-            }
+          errorText = playbackErrorLabel(error.errorCode)
         }
       }
     player.addListener(listener)

@@ -1,9 +1,11 @@
 package com.example
 
 import androidx.media3.common.PlaybackException
+import com.example.data.preferences.MonitorSettings
 import com.example.ui.player.playbackErrorLabel
 import com.example.ui.player.softwareFirst
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class GridPlaybackDiagnosticsTest {
@@ -28,5 +30,12 @@ class GridPlaybackDiagnosticsTest {
   @Test
   fun includesNumericCodeForUnclassifiedErrors() {
     assertEquals("视频流加载失败 (1000)", playbackErrorLabel(1000))
+  }
+
+  @Test
+  fun gridRenderAndSoftwareDecodeExperimentsAreOptIn() {
+    val defaults = MonitorSettings()
+    assertFalse("TextureView must stay the default grid renderer", defaults.gridUseSurfaceView)
+    assertFalse(defaults.preferSoftwareDecodingInGrid)
   }
 }

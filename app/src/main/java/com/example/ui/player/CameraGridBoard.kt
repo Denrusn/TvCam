@@ -383,7 +383,7 @@ private fun GridSlotContent(
       modifier = modifier,
       streamUrl = camera.effectiveStreamUrl(preferSubStream = preferSubStream),
       preferSoftwareDecoding = settings.preferSoftwareDecodingInGrid && settings.gridMode != GridLayoutMode.ONE,
-      useSurfaceView = true,
+      useSurfaceView = settings.gridUseSurfaceView,
       connectDelayMs = connectDelayMs,
     )
   }

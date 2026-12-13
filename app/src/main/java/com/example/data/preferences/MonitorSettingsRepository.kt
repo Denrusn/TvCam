@@ -37,6 +37,7 @@ data class MonitorSettings(
   val updateAuthToken: String = "",
   val preferSubStreamInGrid: Boolean = true,
   val preferSoftwareDecodingInGrid: Boolean = false,
+  val gridUseSurfaceView: Boolean = false,
   val floatingCorner: FloatingCorner = FloatingCorner.TOP_RIGHT,
   val floatingWindowSize: FloatingWindowSize = FloatingWindowSize.MEDIUM,
   val floatingOpacityPercent: Int = 100,
@@ -65,6 +66,7 @@ class MonitorSettingsRepository(private val context: Context) {
     val UPDATE_AUTH_TOKEN = stringPreferencesKey("update_auth_token")
     val PREFER_SUB_STREAM_IN_GRID = booleanPreferencesKey("prefer_sub_stream_in_grid")
     val PREFER_SOFTWARE_DECODING_IN_GRID = booleanPreferencesKey("prefer_software_decoding_in_grid")
+    val GRID_USE_SURFACE_VIEW = booleanPreferencesKey("grid_use_surface_view")
     val FLOATING_CORNER = stringPreferencesKey("floating_corner")
     val FLOATING_WINDOW_SIZE = stringPreferencesKey("floating_window_size")
     val FLOATING_OPACITY_PERCENT = intPreferencesKey("floating_opacity_percent")
@@ -93,6 +95,7 @@ class MonitorSettingsRepository(private val context: Context) {
         updateAuthToken = prefs[Keys.UPDATE_AUTH_TOKEN] ?: "",
         preferSubStreamInGrid = prefs[Keys.PREFER_SUB_STREAM_IN_GRID] ?: true,
         preferSoftwareDecodingInGrid = prefs[Keys.PREFER_SOFTWARE_DECODING_IN_GRID] ?: false,
+        gridUseSurfaceView = prefs[Keys.GRID_USE_SURFACE_VIEW] ?: false,
         floatingCorner = FloatingCorner.fromCode(prefs[Keys.FLOATING_CORNER]),
         floatingWindowSize = FloatingWindowSize.fromCode(prefs[Keys.FLOATING_WINDOW_SIZE]),
         floatingOpacityPercent = (prefs[Keys.FLOATING_OPACITY_PERCENT] ?: 100).coerceIn(50, 100),
@@ -169,6 +172,10 @@ class MonitorSettingsRepository(private val context: Context) {
 
   suspend fun setPreferSoftwareDecodingInGrid(enabled: Boolean) {
     context.monitorDataStore.edit { it[Keys.PREFER_SOFTWARE_DECODING_IN_GRID] = enabled }
+  }
+
+  suspend fun setGridUseSurfaceView(enabled: Boolean) {
+    context.monitorDataStore.edit { it[Keys.GRID_USE_SURFACE_VIEW] = enabled }
   }
 
   suspend fun setFloatingCorner(corner: FloatingCorner) {

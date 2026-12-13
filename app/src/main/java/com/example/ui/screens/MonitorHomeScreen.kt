@@ -732,6 +732,7 @@ fun MonitorHomeScreen(
               onSelectScale = viewModel::setScaleMode,
               onTogglePreferSubStream = viewModel::setPreferSubStreamInGrid,
               onTogglePreferSoftwareDecoding = viewModel::setPreferSoftwareDecodingInGrid,
+              onToggleGridSurfaceView = viewModel::setGridUseSurfaceView,
               onToggleAutoReconnect = viewModel::setAutoReconnect,
               onSelectReconnectDelay = viewModel::setReconnectDelaySec,
               onSelectCarouselInterval = viewModel::setCarouselIntervalSec,

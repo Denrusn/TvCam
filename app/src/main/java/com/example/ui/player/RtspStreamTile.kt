@@ -35,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -348,6 +349,9 @@ fun RtspStreamTile(
     modifier = modifier.testTag("camera_tile_${camera.id}"),
   ) { focused ->
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+      // Re-create the PlayerView when the render surface type flips so the
+      // TextureView / SurfaceView A/B setting takes effect live on the TV.
+      key(useSurfaceView) {
       AndroidView(
         factory = { ctx ->
           val view =
@@ -377,6 +381,7 @@ fun RtspStreamTile(
         },
         modifier = Modifier.fillMaxSize(),
       )
+      }
 
       // Center connecting / error state overlay
       when (status) {

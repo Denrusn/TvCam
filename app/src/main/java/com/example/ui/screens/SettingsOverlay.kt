@@ -98,6 +98,7 @@ fun SettingsOverlay(
   onSelectScale: (ScaleMode) -> Unit,
   onTogglePreferSubStream: (Boolean) -> Unit,
   onTogglePreferSoftwareDecoding: (Boolean) -> Unit,
+  onToggleGridSurfaceView: (Boolean) -> Unit,
   onToggleAutoReconnect: (Boolean) -> Unit,
   onSelectReconnectDelay: (Int) -> Unit,
   onSelectCarouselInterval: (Int) -> Unit,
@@ -246,6 +247,7 @@ fun SettingsOverlay(
                   onSelectScale = onSelectScale,
                   onTogglePreferSubStream = onTogglePreferSubStream,
                   onTogglePreferSoftwareDecoding = onTogglePreferSoftwareDecoding,
+                  onToggleGridSurfaceView = onToggleGridSurfaceView,
                   onToggleAutoReconnect = onToggleAutoReconnect,
                   onSelectReconnectDelay = onSelectReconnectDelay,
                   onSelectCarouselInterval = onSelectCarouselInterval,
@@ -301,6 +303,7 @@ fun SettingsOverlay(
                   onSelectScale = onSelectScale,
                   onTogglePreferSubStream = onTogglePreferSubStream,
                   onTogglePreferSoftwareDecoding = onTogglePreferSoftwareDecoding,
+                  onToggleGridSurfaceView = onToggleGridSurfaceView,
                   onToggleAutoReconnect = onToggleAutoReconnect,
                   onSelectReconnectDelay = onSelectReconnectDelay,
                   onSelectCarouselInterval = onSelectCarouselInterval,
@@ -337,6 +340,7 @@ private fun SettingsCategoryDetailPane(
   onSelectScale: (ScaleMode) -> Unit,
   onTogglePreferSubStream: (Boolean) -> Unit,
   onTogglePreferSoftwareDecoding: (Boolean) -> Unit,
+  onToggleGridSurfaceView: (Boolean) -> Unit,
   onToggleAutoReconnect: (Boolean) -> Unit,
   onSelectReconnectDelay: (Int) -> Unit,
   onSelectCarouselInterval: (Int) -> Unit,
@@ -434,6 +438,12 @@ private fun SettingsCategoryDetailPane(
           subtitle = "试验选项：优先使用电视系统的 H.264 软解码器；不改码流，可能增加 CPU 负载",
           checked = settings.preferSoftwareDecodingInGrid,
           onCheckedChange = onTogglePreferSoftwareDecoding,
+        )
+        TvSettingSwitchRow(
+          title = "多宫格 SurfaceView 渲染（试验）",
+          subtitle = "降低多画面合成负担；部分电视可能不兼容，关闭时使用默认 TextureView 渲染",
+          checked = settings.gridUseSurfaceView,
+          onCheckedChange = onToggleGridSurfaceView,
         )
 
         SettingSubLabel("多画面声音输出")

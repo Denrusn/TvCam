@@ -600,6 +600,10 @@ class MonitorViewModel(application: Application) : AndroidViewModel(application)
     viewModelScope.launch { settingsRepository.setPreferSoftwareDecodingInGrid(enabled) }
   }
 
+  fun setGridUseSurfaceView(enabled: Boolean) {
+    viewModelScope.launch { settingsRepository.setGridUseSurfaceView(enabled) }
+  }
+
   fun discoverOnvifDevices() {
     if (_onvifState.value.isDiscovering) return
     viewModelScope.launch {
