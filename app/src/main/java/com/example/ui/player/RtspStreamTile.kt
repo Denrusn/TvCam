@@ -109,6 +109,7 @@ fun RtspStreamTile(
   useSurfaceView: Boolean = false,
   connectDelayMs: Long = 0L,
   liveDecode: Boolean = true,
+  connectTimeoutMs: Long = 10_000L,
   playerRegistry: TilePlayerRegistry<ExoPlayer>? = null,
   frozenFrame: Bitmap? = null,
   onFrameCaptured: ((Bitmap) -> Unit)? = null,
@@ -239,7 +240,7 @@ fun RtspStreamTile(
       val source =
         RtspMediaSource.Factory()
           .setForceUseRtpTcp(camera.useTcp)
-          .setTimeoutMs(8000L)
+          .setTimeoutMs(connectTimeoutMs)
           .createMediaSource(mediaItem)
       player.setMediaSource(source)
     } else {
@@ -281,6 +282,11 @@ fun RtspStreamTile(
         captureSnapshot()
       }
     }
+  }
+  // Grab one last frame before this tile leaves the live set (rotation/budget eviction)
+  // so the frozen tile shows its most recent picture instead of going black.
+  LaunchedEffect(liveDecode) {
+    if (!liveDecode) captureSnapshot()
   }
 
   DisposableEffect(player) {
@@ -430,17 +436,49 @@ fun RtspStreamTile(
             contentScale = ContentScale.Fit,
             modifier = Modifier.fillMaxSize(),
           )
+          Text(
+            text = "定格",
+            fontSize = 10.sp,
+            color = Color.White,
+            modifier =
+              Modifier.align(Alignment.BottomStart)
+                .padding(6.dp)
+                .background(Color.Black.copy(alpha = 0.62f), RoundedCornerShape(6.dp))
+                .padding(horizontal = 6.dp, vertical = 2.dp),
+          )
+        } else {
+          // Never decoded yet (rotation hasn't reached this tile): explicit queued
+          // placeholder instead of a misleading black screen.
+          if (!compactMode) {
+            Column(
+              modifier = Modifier.align(Alignment.Center),
+              horizontalAlignment = Alignment.CenterHorizontally,
+              verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Filled.VideocamOff,
+                contentDescription = null,
+                tint = Color(0xFF94A3B8),
+                modifier = Modifier.size(22.dp),
+              )
+              Text(
+                text = "排队中…",
+                fontSize = 11.sp,
+                color = Color(0xFFCBD5E1),
+              )
+            }
+          } else {
+            Text(
+              text = "排队中",
+              fontSize = 9.sp,
+              color = Color(0xFFCBD5E1),
+              modifier =
+                Modifier.align(Alignment.Center)
+                  .background(Color.Black.copy(alpha = 0.62f), RoundedCornerShape(6.dp))
+                  .padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+          }
         }
-        Text(
-          text = "定格",
-          fontSize = 10.sp,
-          color = Color.White,
-          modifier =
-            Modifier.align(Alignment.BottomStart)
-              .padding(6.dp)
-              .background(Color.Black.copy(alpha = 0.62f), RoundedCornerShape(6.dp))
-              .padding(horizontal = 6.dp, vertical = 2.dp),
-        )
       } else {
         // Re-create the PlayerView when the render surface type flips so the
         // TextureView / SurfaceView A/B setting takes effect live on the TV.

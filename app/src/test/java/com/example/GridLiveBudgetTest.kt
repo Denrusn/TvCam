@@ -2,6 +2,7 @@ package com.example
 
 import com.example.ui.player.TilePlayerRegistry
 import com.example.ui.player.liveBudgetIds
+import com.example.ui.player.rotatingLiveIds
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -116,5 +117,61 @@ class GridLiveBudgetTest {
     registry.releaseAll()
     assertEquals(listOf("p1", "p2"), released.sorted())
     assertEquals("fresh", registry.obtain(1L, "a") { "fresh" })
+  }
+
+  private val sixteen = (1L..16L).toList()
+
+  @Test
+  fun `rotation covers every visible camera across cycles`() {
+    val union = mutableSetOf<Long>()
+    for (cycle in 0 until 3) {
+      union.addAll(rotatingLiveIds(sixteen, null, emptyList(), budget = 6, cycleIndex = cycle))
+    }
+    assertEquals(sixteen.toSet(), union)
+  }
+
+  @Test
+  fun `focused camera stays live in every rotation cycle`() {
+    for (cycle in 0 until 3) {
+      val live = rotatingLiveIds(sixteen, 7L, emptyList(), budget = 6, cycleIndex = cycle)
+      assertTrue(7L in live)
+      assertEquals(6, live.size)
+    }
+  }
+
+  @Test
+  fun `rotation batches follow display order and wrap around`() {
+    val cycle0 = rotatingLiveIds(sixteen, null, emptyList(), budget = 6, cycleIndex = 0)
+    val cycle1 = rotatingLiveIds(sixteen, null, emptyList(), budget = 6, cycleIndex = 1)
+    val cycle3 = rotatingLiveIds(sixteen, null, emptyList(), budget = 6, cycleIndex = 3)
+    assertEquals(setOf(1L, 2L, 3L, 4L, 5L, 6L), cycle0)
+    assertEquals(setOf(7L, 8L, 9L, 10L, 11L, 12L), cycle1)
+    assertEquals(cycle0, cycle3)
+  }
+
+  @Test
+  fun `rotation with focused uses remaining slots for batches`() {
+    val cycle0 = rotatingLiveIds(sixteen, 2L, emptyList(), budget = 6, cycleIndex = 0)
+    assertEquals(setOf(2L, 1L, 3L, 4L, 5L, 6L), cycle0)
+    val cycle1 = rotatingLiveIds(sixteen, 2L, emptyList(), budget = 6, cycleIndex = 1)
+    assertEquals(setOf(2L, 7L, 8L, 9L, 10L, 11L), cycle1)
+  }
+
+  @Test
+  fun `rotation with zero budget shows everything regardless of cycle`() {
+    assertEquals(sixteen.toSet(), rotatingLiveIds(sixteen, 3L, emptyList(), budget = 0, cycleIndex = 5))
+  }
+
+  @Test
+  fun `rotation with small visible set keeps all live`() {
+    val visible = listOf(1L, 2L, 3L)
+    assertEquals(visible.toSet(), rotatingLiveIds(visible, null, emptyList(), budget = 6, cycleIndex = 1))
+  }
+
+  @Test
+  fun `rotation ignores focused id outside visible set`() {
+    val live = rotatingLiveIds(sixteen, 99L, emptyList(), budget = 6, cycleIndex = 0)
+    assertTrue(99L !in live)
+    assertEquals(setOf(1L, 2L, 3L, 4L, 5L, 6L), live)
   }
 }

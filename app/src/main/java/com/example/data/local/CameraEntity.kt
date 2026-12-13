@@ -2,6 +2,7 @@ package com.example.data.local
 
 import androidx.room.Entity
 import androidx.room.PrimaryKey
+import com.example.model.deriveMainStreamUrl
 import com.example.model.deriveSubStreamUrl
 
 @Entity(tableName = "cameras")
@@ -28,5 +29,15 @@ data class CameraEntity(
   fun effectiveStreamUrl(preferSubStream: Boolean): String {
     if (!preferSubStream) return rtspUrl
     return subRtspUrl.ifBlank { deriveSubStreamUrl(rtspUrl) ?: rtspUrl }
+  }
+
+  /**
+   * tinyCam-style Auto stream profile: fullscreen/single-camera playback upgrades a
+   * sub-stream import to its derived main stream; multi-grid keeps the sub stream.
+   * Falls back to the imported URL when no vendor rule matches.
+   */
+  fun fullscreenStreamUrl(autoUpgradeMain: Boolean): String {
+    if (!autoUpgradeMain) return rtspUrl
+    return deriveMainStreamUrl(rtspUrl) ?: rtspUrl
   }
 }

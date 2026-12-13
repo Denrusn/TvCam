@@ -97,4 +97,28 @@ class StreamUrlDerivationTest {
       cam("rtsp://192.168.1.64:554/stream2").effectiveStreamUrl(preferSubStream = false),
     )
   }
+
+  @Test
+  fun `fullscreen auto upgrades sub import to derived main stream`() {
+    assertEquals(
+      "rtsp://192.168.1.64:554/stream1",
+      cam("rtsp://192.168.1.64:554/stream2").fullscreenStreamUrl(autoUpgradeMain = true),
+    )
+  }
+
+  @Test
+  fun `fullscreen keeps imported url when auto upgrade is off`() {
+    assertEquals(
+      "rtsp://192.168.1.64:554/stream2",
+      cam("rtsp://192.168.1.64:554/stream2").fullscreenStreamUrl(autoUpgradeMain = false),
+    )
+  }
+
+  @Test
+  fun `fullscreen upgrade is a no-op for main or unmatchable urls`() {
+    val main = cam("rtsp://192.168.1.64:554/stream1")
+    assertEquals(main.rtspUrl, main.fullscreenStreamUrl(autoUpgradeMain = true))
+    val odd = cam("rtsp://192.168.1.9:554/ch1/main")
+    assertEquals(odd.rtspUrl, odd.fullscreenStreamUrl(autoUpgradeMain = true))
+  }
 }

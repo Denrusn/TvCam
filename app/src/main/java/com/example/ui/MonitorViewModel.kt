@@ -611,6 +611,18 @@ class MonitorViewModel(application: Application) : AndroidViewModel(application)
     viewModelScope.launch { settingsRepository.setGridLiveBudget(budget) }
   }
 
+  fun setGridRotateIntervalSec(sec: Int) {
+    viewModelScope.launch { settingsRepository.setGridRotateIntervalSec(sec) }
+  }
+
+  fun setFullscreenAutoMainStream(enabled: Boolean) {
+    viewModelScope.launch { settingsRepository.setFullscreenAutoMainStream(enabled) }
+  }
+
+  fun setConnectTimeoutSec(sec: Int) {
+    viewModelScope.launch { settingsRepository.setConnectTimeoutSec(sec) }
+  }
+
   fun onMemoryPressure(active: Boolean) {
     transientState.update { it.copy(memoryPressure = active) }
   }

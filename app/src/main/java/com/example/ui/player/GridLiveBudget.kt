@@ -28,6 +28,47 @@ fun liveBudgetIds(
 }
 
 /**
+ * Focus-first LRU budget plus rotation (tinyCam-style): every visible camera gets a live
+ * decoding window across consecutive [cycleIndex] values, so no tile stays frozen forever.
+ * The focused camera is pinned in every cycle; the remaining budget slots walk through the
+ * visible list in display order, [budget] - 1 (or budget when unfocused) at a time.
+ * budget <= 0 keeps everything live. intervalSec <= 0 means rotation is disabled and the
+ * caller should fall back to [liveBudgetIds].
+ */
+fun rotatingLiveIds(
+  visibleIds: List<Long>,
+  focusedId: Long?,
+  recencyIds: List<Long>,
+  budget: Int,
+  cycleIndex: Int,
+): Set<Long> {
+  if (budget <= 0) return visibleIds.toSet()
+  val visible = visibleIds.toSet()
+  val live = LinkedHashSet<Long>()
+  if (focusedId != null && focusedId in visible) live.add(focusedId)
+  if (live.size >= budget) return live
+
+  // Start each cycle right after where the previous cycle stopped.
+  val perCycle = budget - live.size
+  val startIndex = (cycleIndex.coerceAtLeast(0) * perCycle).mod(visibleIds.size)
+  for (offset in 0 until perCycle) {
+    val id = visibleIds[(startIndex + offset) % visibleIds.size]
+    live.add(id)
+    if (live.size >= budget) break
+  }
+  // Fill any leftover slots from recency / display order so short pages stay fully live.
+  for (id in recencyIds) {
+    if (live.size >= budget) break
+    if (id in visible) live.add(id)
+  }
+  for (id in visibleIds) {
+    if (live.size >= budget) break
+    live.add(id)
+  }
+  return live
+}
+
+/**
  * Owns grid tile players keyed by camera id so a player survives Compose re-layouts
  * (grid mode / page switches) and is only rebuilt when its stream identity changes.
  * Release happens through [retainOnly] (budget eviction), [releaseAll] (board teardown)

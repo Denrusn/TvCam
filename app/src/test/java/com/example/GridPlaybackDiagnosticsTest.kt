@@ -44,6 +44,14 @@ class GridPlaybackDiagnosticsTest {
   }
 
   @Test
+  fun tinycamAlignedDefaultsAreRotatingFiveSecondsAndAutoMainUpgrade() {
+    val defaults = MonitorSettings()
+    assertEquals(5, defaults.gridRotateIntervalSec)
+    assertTrue(defaults.fullscreenAutoMainStream)
+    assertEquals(10, defaults.connectTimeoutSec)
+  }
+
+  @Test
   fun reconnectBackoffGrowsExponentiallyAndCapsAtOneMinute() {
     assertEquals(5_000L, reconnectBackoffMs(baseDelaySec = 5, attempts = 1))
     assertEquals(10_000L, reconnectBackoffMs(baseDelaySec = 5, attempts = 2))

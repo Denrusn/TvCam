@@ -12,9 +12,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -30,6 +33,7 @@ import com.example.data.local.CameraEntity
 import com.example.data.preferences.MonitorSettings
 import com.example.model.AudioMode
 import com.example.model.GridLayoutMode
+import kotlinx.coroutines.delay
 
 @Composable
 fun CameraGridBoard(
@@ -62,6 +66,18 @@ fun CameraGridBoard(
   val playerRegistry = remember { TilePlayerRegistry<ExoPlayer> { it.release() } }
   val frozenFrames = remember { mutableStateMapOf<Long, Bitmap>() }
   val recencyIds = remember { mutableStateListOf<Long>() }
+  val rotateEnabled = settings.gridRotateIntervalSec > 0 && slotsPerPage > 2
+  var rotateCycle by remember { mutableIntStateOf(0) }
+  LaunchedEffect(rotateEnabled, settings.gridRotateIntervalSec) {
+    if (!rotateEnabled) {
+      rotateCycle = 0
+      return@LaunchedEffect
+    }
+    while (true) {
+      delay(settings.gridRotateIntervalSec * 1_000L)
+      rotateCycle++
+    }
+  }
 
   // If a camera is opened in fullscreen inspection mode, show it in 1x1
   val fullscreenCamera = focusedCameraId?.let { id -> cameras.firstOrNull { it.id == id } }
@@ -71,6 +87,14 @@ fun CameraGridBoard(
   val gridLiveIds =
     if (fullscreenCamera != null) {
       emptySet()
+    } else if (rotateEnabled) {
+      rotatingLiveIds(
+        visibleIds = visibleIds,
+        focusedId = focusForBudget,
+        recencyIds = recencyIds.toList(),
+        budget = if (memoryPressure) 1 else settings.gridLiveBudget,
+        cycleIndex = rotateCycle,
+      )
     } else {
       liveBudgetIds(
         visibleIds = visibleIds,
@@ -143,7 +167,8 @@ fun CameraGridBoard(
       onClick = { onCameraClick(fullscreenCamera) },
       onFocusChanged = { focused -> onCameraFocusChanged(fullscreenCamera.id, focused) },
       modifier = tileModifier,
-      streamUrl = fullscreenCamera.effectiveStreamUrl(preferSubStream = false),
+      streamUrl = fullscreenCamera.fullscreenStreamUrl(autoUpgradeMain = settings.fullscreenAutoMainStream),
+      connectTimeoutMs = settings.connectTimeoutSec * 1_000L,
     )
     return
   }
@@ -455,6 +480,7 @@ private fun GridSlotContent(
       useSurfaceView = settings.gridUseSurfaceView,
       connectDelayMs = connectDelayMs,
       liveDecode = camera.id in liveIds,
+      connectTimeoutMs = settings.connectTimeoutSec * 1_000L,
       playerRegistry = playerRegistry,
       frozenFrame = frozenFrames[camera.id],
       onFrameCaptured = { bmp ->

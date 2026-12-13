@@ -100,6 +100,9 @@ fun SettingsOverlay(
   onTogglePreferSoftwareDecoding: (Boolean) -> Unit,
   onToggleGridSurfaceView: (Boolean) -> Unit,
   onSelectGridLiveBudget: (Int) -> Unit,
+  onSelectGridRotateInterval: (Int) -> Unit,
+  onToggleFullscreenAutoMainStream: (Boolean) -> Unit,
+  onSelectConnectTimeout: (Int) -> Unit,
   onToggleAutoReconnect: (Boolean) -> Unit,
   onSelectReconnectDelay: (Int) -> Unit,
   onSelectCarouselInterval: (Int) -> Unit,
@@ -250,6 +253,9 @@ fun SettingsOverlay(
                   onTogglePreferSoftwareDecoding = onTogglePreferSoftwareDecoding,
                   onToggleGridSurfaceView = onToggleGridSurfaceView,
                   onSelectGridLiveBudget = onSelectGridLiveBudget,
+                  onSelectGridRotateInterval = onSelectGridRotateInterval,
+                  onToggleFullscreenAutoMainStream = onToggleFullscreenAutoMainStream,
+                  onSelectConnectTimeout = onSelectConnectTimeout,
                   onToggleAutoReconnect = onToggleAutoReconnect,
                   onSelectReconnectDelay = onSelectReconnectDelay,
                   onSelectCarouselInterval = onSelectCarouselInterval,
@@ -307,6 +313,9 @@ fun SettingsOverlay(
                   onTogglePreferSoftwareDecoding = onTogglePreferSoftwareDecoding,
                   onToggleGridSurfaceView = onToggleGridSurfaceView,
                   onSelectGridLiveBudget = onSelectGridLiveBudget,
+                  onSelectGridRotateInterval = onSelectGridRotateInterval,
+                  onToggleFullscreenAutoMainStream = onToggleFullscreenAutoMainStream,
+                  onSelectConnectTimeout = onSelectConnectTimeout,
                   onToggleAutoReconnect = onToggleAutoReconnect,
                   onSelectReconnectDelay = onSelectReconnectDelay,
                   onSelectCarouselInterval = onSelectCarouselInterval,
@@ -345,6 +354,9 @@ private fun SettingsCategoryDetailPane(
   onTogglePreferSoftwareDecoding: (Boolean) -> Unit,
   onToggleGridSurfaceView: (Boolean) -> Unit,
   onSelectGridLiveBudget: (Int) -> Unit,
+  onSelectGridRotateInterval: (Int) -> Unit,
+  onToggleFullscreenAutoMainStream: (Boolean) -> Unit,
+  onSelectConnectTimeout: (Int) -> Unit,
   onToggleAutoReconnect: (Boolean) -> Unit,
   onSelectReconnectDelay: (Int) -> Unit,
   onSelectCarouselInterval: (Int) -> Unit,
@@ -452,7 +464,7 @@ private fun SettingsCategoryDetailPane(
 
         SettingSubLabel("多宫格同时解码路数（解码预算）")
         Text(
-          text = "超出路数的格子显示最后一帧定格画面，焦点移到哪格就实时解码哪格；硬解建议 4，软解可选 6–8",
+          text = "超出路数的格子轮巡获得实时窗口并保留快照画面，焦点移到哪格就实时解码哪格；硬解建议 4，软解可选 6–8",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -471,6 +483,34 @@ private fun SettingsCategoryDetailPane(
           }
         }
 
+        SettingSubLabel("多宫格轮巡刷新间隔")
+        Text(
+          text = "每隔该时长换一批格子实时解码，让每个画面都会被刷新；关闭后仅焦点格实时、其余保持定格",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          listOf(5 to "5 秒", 10 to "10 秒", 15 to "15 秒", 0 to "关闭").forEach { (sec, label) ->
+            TvActionButton(
+              onClick = { onSelectGridRotateInterval(sec) },
+              selected = settings.gridRotateIntervalSec == sec,
+              modifier = Modifier.testTag("setting_rotate_${sec}"),
+            ) {
+              Text(label)
+            }
+          }
+        }
+
+        TvSettingSwitchRow(
+          title = "全屏自动切换主码流",
+          subtitle = "tinyCam 同款策略：导入子码流时全屏自动用高清主码流，多宫格保持子码流",
+          checked = settings.fullscreenAutoMainStream,
+          onCheckedChange = onToggleFullscreenAutoMainStream,
+        )
+
         SettingSubLabel("多画面声音输出")
         FlowRow(
           horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -488,6 +528,27 @@ private fun SettingsCategoryDetailPane(
       }
 
       SettingGroupCard(title = "稳定性与断流恢复") {
+        SettingSubLabel("网络连接超时")
+        Text(
+          text = "从发起连接到建立 RTSP 视频流的最长等待时间，超时未建立即提示连接异常",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          listOf(5 to "5 秒", 10 to "10 秒", 15 to "15 秒", 30 to "30 秒", 60 to "60 秒").forEach { (sec, label) ->
+            TvActionButton(
+              onClick = { onSelectConnectTimeout(sec) },
+              selected = settings.connectTimeoutSec == sec,
+              modifier = Modifier.testTag("setting_timeout_$sec"),
+            ) {
+              Text(label)
+            }
+          }
+        }
+
         TvSettingSwitchRow(
           title = "断流自动重连",
           subtitle = "摄像头网络波动或重启后自动尝试恢复画面",
