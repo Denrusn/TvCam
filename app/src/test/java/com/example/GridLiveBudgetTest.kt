@@ -143,10 +143,10 @@ class GridLiveBudgetTest {
   fun `rotation batches follow display order and wrap around`() {
     val cycle0 = rotatingLiveIds(sixteen, null, emptyList(), budget = 6, cycleIndex = 0)
     val cycle1 = rotatingLiveIds(sixteen, null, emptyList(), budget = 6, cycleIndex = 1)
-    val cycle3 = rotatingLiveIds(sixteen, null, emptyList(), budget = 6, cycleIndex = 3)
+    val cycle2 = rotatingLiveIds(sixteen, null, emptyList(), budget = 6, cycleIndex = 2)
     assertEquals(setOf(1L, 2L, 3L, 4L, 5L, 6L), cycle0)
     assertEquals(setOf(7L, 8L, 9L, 10L, 11L, 12L), cycle1)
-    assertEquals(cycle0, cycle3)
+    assertEquals(setOf(13L, 14L, 15L, 16L, 1L, 2L), cycle2)
   }
 
   @Test

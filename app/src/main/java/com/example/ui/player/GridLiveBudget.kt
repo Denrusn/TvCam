@@ -48,12 +48,14 @@ fun rotatingLiveIds(
   if (focusedId != null && focusedId in visible) live.add(focusedId)
   if (live.size >= budget) return live
 
-  // Start each cycle right after where the previous cycle stopped.
+  // Rotate over the non-focused cameras so the focused tile is pinned in every
+  // cycle and each rotation batch is disjoint from the previous one.
+  val rotatable = if (focusedId != null) visibleIds.filterNot { it == focusedId } else visibleIds
   val perCycle = budget - live.size
-  val startIndex = (cycleIndex.coerceAtLeast(0) * perCycle).mod(visibleIds.size)
+  if (rotatable.isEmpty() || perCycle <= 0) return live
+  val startIndex = (cycleIndex.coerceAtLeast(0) * perCycle).mod(rotatable.size)
   for (offset in 0 until perCycle) {
-    val id = visibleIds[(startIndex + offset) % visibleIds.size]
-    live.add(id)
+    live.add(rotatable[(startIndex + offset) % rotatable.size])
     if (live.size >= budget) break
   }
   // Fill any leftover slots from recency / display order so short pages stay fully live.
