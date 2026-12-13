@@ -38,6 +38,24 @@ class GridRenderStaggerTest {
   }
 
   @Test
+  fun `surface-view grid tile reports itself as non-capturable`() {
+    val cameraId = 42L
+    StreamFrameHub.registerSource(
+      cameraId,
+      object : StreamFrameSource {
+        override val sourceId: String = "fg_surface"
+        override val isForeground: Boolean = true
+        override val canCaptureBitmap: Boolean = false
+        override fun captureBitmap(maxWidth: Int): Bitmap? = null
+      },
+    )
+    assertFalse(
+      "surface-view foreground tile must not count as capturable",
+      StreamFrameHub.hasCapturableForegroundSource(cameraId),
+    )
+  }
+
+  @Test
   fun `surface-view grid tile falls back to headless source for web frames`() = runBlocking {
     val cameraId = 42L
     StreamFrameHub.registerSource(
@@ -66,9 +84,8 @@ class GridRenderStaggerTest {
       info = StreamRuntimeInfo(status = StreamStatus.LIVE, videoWidth = 1280, videoHeight = 720),
     )
 
-    assertFalse(StreamFrameHub.hasCapturableForegroundSource(cameraId))
     val jpeg = StreamFrameHub.captureJpegFrame(cameraId, maxWidth = 320, quality = 70)
-    assertTrue("expected headless fallback frame", jpeg != null && jpeg.size > 2)
+    assertTrue("expected headless fallback frame, got null/empty", jpeg != null && jpeg.size > 2)
   }
 
   @Test
