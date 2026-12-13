@@ -6,6 +6,7 @@ import com.example.network.StreamFrameHub
 import com.example.network.StreamFrameSource
 import com.example.network.StreamRuntimeInfo
 import com.example.ui.player.gridConnectDelayMs
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -37,18 +38,18 @@ class GridRenderStaggerTest {
     assertEquals(last, gridConnectDelayMs(63))
   }
 
+  private fun surfaceForegroundSource() =
+    object : StreamFrameSource {
+      override val sourceId: String = "fg_surface"
+      override val isForeground: Boolean = true
+      override val canCaptureBitmap: Boolean = false
+      override fun captureBitmap(maxWidth: Int): Bitmap? = null
+    }
+
   @Test
   fun `surface-view grid tile reports itself as non-capturable`() {
     val cameraId = 42L
-    StreamFrameHub.registerSource(
-      cameraId,
-      object : StreamFrameSource {
-        override val sourceId: String = "fg_surface"
-        override val isForeground: Boolean = true
-        override val canCaptureBitmap: Boolean = false
-        override fun captureBitmap(maxWidth: Int): Bitmap? = null
-      },
-    )
+    StreamFrameHub.registerSource(cameraId, surfaceForegroundSource())
     assertFalse(
       "surface-view foreground tile must not count as capturable",
       StreamFrameHub.hasCapturableForegroundSource(cameraId),
@@ -58,15 +59,8 @@ class GridRenderStaggerTest {
   @Test
   fun `surface-view grid tile falls back to headless source for web frames`() = runBlocking {
     val cameraId = 42L
-    StreamFrameHub.registerSource(
-      cameraId,
-      object : StreamFrameSource {
-        override val sourceId: String = "fg_surface"
-        override val isForeground: Boolean = true
-        override val canCaptureBitmap: Boolean = false
-        override fun captureBitmap(maxWidth: Int): Bitmap? = null
-      },
-    )
+    val headlessCalled = AtomicBoolean(false)
+    StreamFrameHub.registerSource(cameraId, surfaceForegroundSource())
     StreamFrameHub.registerSource(
       cameraId,
       object : StreamFrameSource {
@@ -74,6 +68,7 @@ class GridRenderStaggerTest {
         override val isForeground: Boolean = false
         override val requiresMainThread: Boolean = false
         override fun captureBitmap(maxWidth: Int): Bitmap {
+          headlessCalled.set(true)
           return Bitmap.createBitmap(160, 90, Bitmap.Config.ARGB_8888)
         }
       },
@@ -85,7 +80,14 @@ class GridRenderStaggerTest {
     )
 
     val jpeg = StreamFrameHub.captureJpegFrame(cameraId, maxWidth = 320, quality = 70)
-    assertTrue("expected headless fallback frame, got null/empty", jpeg != null && jpeg.size > 2)
+    assertTrue(
+      "headless fallback not attempted (runtime=${StreamFrameHub.getRuntimeInfo(cameraId).status})",
+      headlessCalled.get(),
+    )
+    assertTrue(
+      "fallback frame empty (len=${jpeg?.size})",
+      jpeg != null && jpeg.size > 2,
+    )
   }
 
   @Test
