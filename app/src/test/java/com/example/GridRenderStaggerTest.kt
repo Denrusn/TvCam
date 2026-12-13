@@ -56,8 +56,13 @@ class GridRenderStaggerTest {
     )
   }
 
+  /**
+   * Plain JVM test: android.jar Bitmap stubs throw "not mocked", so this test verifies only
+   * that the hub attempts the headless fallback source. The full JPEG round-trip is covered
+   * by [GridFrameFallbackTest] under Robolectric where real Bitmaps work.
+   */
   @Test
-  fun `surface-view grid tile falls back to headless source for web frames`() = runBlocking {
+  fun `surface-view grid tile attempts headless fallback for web frames`() = runBlocking {
     val cameraId = 42L
     val headlessCalled = AtomicBoolean(false)
     StreamFrameHub.registerSource(cameraId, surfaceForegroundSource())
@@ -67,9 +72,9 @@ class GridRenderStaggerTest {
         override val sourceId: String = "headless_tex"
         override val isForeground: Boolean = false
         override val requiresMainThread: Boolean = false
-        override fun captureBitmap(maxWidth: Int): Bitmap {
+        override fun captureBitmap(maxWidth: Int): Bitmap? {
           headlessCalled.set(true)
-          return Bitmap.createBitmap(160, 90, Bitmap.Config.ARGB_8888)
+          return null
         }
       },
     )
@@ -79,14 +84,10 @@ class GridRenderStaggerTest {
       info = StreamRuntimeInfo(status = StreamStatus.LIVE, videoWidth = 1280, videoHeight = 720),
     )
 
-    val jpeg = StreamFrameHub.captureJpegFrame(cameraId, maxWidth = 320, quality = 70)
+    StreamFrameHub.captureJpegFrame(cameraId, maxWidth = 320, quality = 70)
     assertTrue(
       "headless fallback not attempted (runtime=${StreamFrameHub.getRuntimeInfo(cameraId).status})",
       headlessCalled.get(),
-    )
-    assertTrue(
-      "fallback frame empty (len=${jpeg?.size})",
-      jpeg != null && jpeg.size > 2,
     )
   }
 
