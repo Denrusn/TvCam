@@ -19,3 +19,13 @@ internal fun playbackErrorLabel(code: Int): String =
     PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "认证失败或拒绝访问"
     else -> "视频流加载失败 ($code)"
   }
+
+private const val GRID_STAGGER_STEP_MS = 220L
+private const val GRID_STAGGER_FREE_SLOTS = 2
+private const val GRID_STAGGER_MAX_MS = 3_000L
+
+/** Connection start offset for grid tiles so large layouts don't open every RTSP session at once. */
+fun gridConnectDelayMs(slotIndex: Int): Long {
+  val steps = (slotIndex - GRID_STAGGER_FREE_SLOTS + 1).coerceAtLeast(0)
+  return (steps * GRID_STAGGER_STEP_MS).coerceAtMost(GRID_STAGGER_MAX_MS)
+}

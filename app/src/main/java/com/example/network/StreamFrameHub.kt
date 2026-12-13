@@ -26,6 +26,13 @@ interface StreamFrameSource {
   val requiresMainThread: Boolean
     get() = true
 
+  /**
+   * False when the tile renders to a SurfaceView (direct GPU surface), whose pixels cannot be
+   * read back for JPEG snapshots; web preview then falls back to a headless source.
+   */
+  val canCaptureBitmap: Boolean
+    get() = true
+
   fun captureBitmap(maxWidth: Int): Bitmap?
 }
 
@@ -98,6 +105,9 @@ object StreamFrameHub {
 
   fun hasForegroundSource(cameraId: Long): Boolean = foregroundSources.containsKey(cameraId)
 
+  fun hasCapturableForegroundSource(cameraId: Long): Boolean =
+    foregroundSources[cameraId]?.source?.canCaptureBitmap == true
+
   fun getRuntimeInfo(cameraId: Long): StreamRuntimeInfo =
     runtimeStates[cameraId] ?: StreamRuntimeInfo(status = StreamStatus.CONNECTING)
 
@@ -159,9 +169,13 @@ object StreamFrameHub {
         }
       }
 
+      // SurfaceView-based foreground tiles can't provide pixels; fall back to the headless player.
       val source =
-        foregroundSources[cameraId]?.source
-          ?: headlessSources[cameraId]?.source
+        if (foregroundSources[cameraId]?.source?.canCaptureBitmap == true) {
+          foregroundSources[cameraId]?.source
+        } else {
+          null
+        } ?: headlessSources[cameraId]?.source
           ?: return@withLock null
 
       val bitmap =

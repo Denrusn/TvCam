@@ -101,6 +101,8 @@ fun RtspStreamTile(
   modifier: Modifier = Modifier,
   streamUrl: String = camera.rtspUrl,
   preferSoftwareDecoding: Boolean = false,
+  useSurfaceView: Boolean = false,
+  connectDelayMs: Long = 0L,
 ) {
   val context = LocalContext.current
   val lifecycleOwner = LocalLifecycleOwner.current
@@ -126,8 +128,12 @@ fun RtspStreamTile(
   var retryNonce by remember(camera.id, streamUrl, camera.useTcp, preferSoftwareDecoding) {
     mutableIntStateOf(0)
   }
+  var connectedOnce by remember(camera.id, streamUrl, camera.useTcp, preferSoftwareDecoding) {
+    mutableStateOf(false)
+  }
   var isTileFocused by remember { mutableStateOf(false) }
   val playerViewRef = remember(camera.id, streamUrl, camera.useTcp, preferSoftwareDecoding) { PlayerViewRef() }
+  val canCaptureBitmap = !useSurfaceView
 
   val player =
     remember(camera.id, streamUrl, camera.useTcp, preferSoftwareDecoding) {
@@ -174,6 +180,12 @@ fun RtspStreamTile(
   LaunchedEffect(player, streamUrl, camera.useTcp, retryNonce) {
     status = StreamStatus.CONNECTING
     errorText = null
+    // Stagger the very first connection of each grid tile so large layouts
+    // don't open all RTSP sessions at once; later retries skip the stagger.
+    if (!connectedOnce) {
+      delay(connectDelayMs)
+      connectedOnce = true
+    }
     val cleanUrl = streamUrl.trim()
     val uri = runCatching { Uri.parse(cleanUrl) }.getOrNull()
     if (uri == null || cleanUrl.isBlank()) {
@@ -195,6 +207,9 @@ fun RtspStreamTile(
     }
     player.prepare()
     player.playWhenReady = true
+    if (lower.startsWith("rtsp://") || lower.startsWith("rtsps://")) {
+      status = StreamStatus.CONNECTING
+    }
   }
 
   // Auto-reconnect loop when stream fails or disconnects
@@ -275,8 +290,9 @@ fun RtspStreamTile(
     StreamFrameHub.registerSource(
       camera.id,
       object : StreamFrameSource {
-        override val sourceId: String = sourceId
-        override val isForeground: Boolean = true
+      override val sourceId: String = sourceId
+      override val isForeground: Boolean = true
+      override val canCaptureBitmap: Boolean = canCaptureBitmap
 
         override fun captureBitmap(maxWidth: Int): Bitmap? {
           val pv = playerViewRef.view ?: return null
@@ -336,6 +352,8 @@ fun RtspStreamTile(
         factory = { ctx ->
           val view =
             LayoutInflater.from(ctx).inflate(R.layout.rtsp_player_view, null, false) as PlayerView
+          view.surfaceType =
+            if (useSurfaceView) PlayerView.SHOW_SURFACE_VIEW else PlayerView.SHOW_TEXTURE_VIEW
           view.player = player
           // Prevent AndroidView / PlayerView from stealing D-pad focus on Android TV
           view.isFocusable = false

@@ -71,7 +71,9 @@ fun HeadlessStreamHost(
       val next =
         requestedIds
           .asSequence()
-          .filter { id -> id !in visibleForegroundCameraIds && !StreamFrameHub.hasForegroundSource(id) }
+          // Spawn a headless player whenever the foreground tile can't provide
+          // pixels for web snapshots (e.g. SurfaceView grid tiles) or is not on screen.
+          .filter { id -> !StreamFrameHub.hasCapturableForegroundSource(id) }
           .mapNotNull { id -> camById[id] }
           .take(MAX_HEADLESS_STREAMS)
           .toList()

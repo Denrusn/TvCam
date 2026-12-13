@@ -105,7 +105,9 @@ fun CameraGridBoard(
   val pageCameras =
     (0 until slotsPerPage).map { offset -> cameras.getOrNull(startIndex + offset) }
   val isCompactTile = mode == GridLayoutMode.SIXTEEN || mode == GridLayoutMode.NINE
-
+  // Grid tiles stagger their initial RTSP connects so large layouts
+  // don't open every session at once; retries skip the stagger.
+  val slotConnectDelayMs = { slot: Int -> gridConnectDelayMs(startIndex + slot) }
   val restoreFocusRequester = remember { FocusRequester() }
   val restoreTargetIndex =
     if (restoreFocusCameraId != null) {
@@ -181,6 +183,7 @@ fun CameraGridBoard(
                 activeTileCameraId = activeTileCameraId,
                 settings = settings,
                 compactMode = isCompactTile,
+                connectDelayMs = slotConnectDelayMs(slotIdx),
                 onCameraClick = onCameraClick,
                 onCameraFocusChanged = onCameraFocusChanged,
                 onEmptySlotClick = onEmptySlotClick,
@@ -233,6 +236,7 @@ private fun OnePlusFiveGrid(
           activeTileCameraId = activeTileCameraId,
           settings = settings,
           compactMode = false,
+          connectDelayMs = gridConnectDelayMs(startIndex),
           onCameraClick = onCameraClick,
           onCameraFocusChanged = onCameraFocusChanged,
           onEmptySlotClick = onEmptySlotClick,
@@ -249,6 +253,7 @@ private fun OnePlusFiveGrid(
               activeTileCameraId = activeTileCameraId,
               settings = settings,
               compactMode = true,
+              connectDelayMs = gridConnectDelayMs(startIndex + i),
               onCameraClick = onCameraClick,
               onCameraFocusChanged = onCameraFocusChanged,
               onEmptySlotClick = onEmptySlotClick,
@@ -268,6 +273,7 @@ private fun OnePlusFiveGrid(
             activeTileCameraId = activeTileCameraId,
             settings = settings,
             compactMode = true,
+            connectDelayMs = gridConnectDelayMs(startIndex + i),
             onCameraClick = onCameraClick,
             onCameraFocusChanged = onCameraFocusChanged,
             onEmptySlotClick = onEmptySlotClick,
@@ -285,6 +291,7 @@ private fun OnePlusFiveGrid(
         activeTileCameraId = activeTileCameraId,
         settings = settings,
         compactMode = false,
+        connectDelayMs = gridConnectDelayMs(startIndex),
         onCameraClick = onCameraClick,
         onCameraFocusChanged = onCameraFocusChanged,
         onEmptySlotClick = onEmptySlotClick,
@@ -301,6 +308,7 @@ private fun OnePlusFiveGrid(
             activeTileCameraId = activeTileCameraId,
             settings = settings,
             compactMode = true,
+            connectDelayMs = gridConnectDelayMs(startIndex + i),
             onCameraClick = onCameraClick,
             onCameraFocusChanged = onCameraFocusChanged,
             onEmptySlotClick = onEmptySlotClick,
@@ -319,6 +327,7 @@ private fun OnePlusFiveGrid(
             activeTileCameraId = activeTileCameraId,
             settings = settings,
             compactMode = true,
+            connectDelayMs = gridConnectDelayMs(startIndex + i),
             onCameraClick = onCameraClick,
             onCameraFocusChanged = onCameraFocusChanged,
             onEmptySlotClick = onEmptySlotClick,
@@ -337,6 +346,7 @@ private fun GridSlotContent(
   activeTileCameraId: Long?,
   settings: MonitorSettings,
   compactMode: Boolean,
+  connectDelayMs: Long = 0L,
   onCameraClick: (CameraEntity) -> Unit,
   onCameraFocusChanged: (Long, Boolean) -> Unit,
   onEmptySlotClick: () -> Unit,
@@ -373,6 +383,9 @@ private fun GridSlotContent(
       modifier = modifier,
       streamUrl = camera.effectiveStreamUrl(preferSubStream = preferSubStream),
       preferSoftwareDecoding = settings.preferSoftwareDecodingInGrid && settings.gridMode != GridLayoutMode.ONE,
+      useSurfaceView = true,
+      connectDelayMs = connectDelayMs,
+    )
     )
   }
 }
