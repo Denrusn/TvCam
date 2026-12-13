@@ -9,6 +9,7 @@ import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,6 +45,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -105,6 +108,10 @@ fun RtspStreamTile(
   preferSoftwareDecoding: Boolean = false,
   useSurfaceView: Boolean = false,
   connectDelayMs: Long = 0L,
+  liveDecode: Boolean = true,
+  playerRegistry: TilePlayerRegistry<ExoPlayer>? = null,
+  frozenFrame: Bitmap? = null,
+  onFrameCaptured: ((Bitmap) -> Unit)? = null,
 ) {
   val context = LocalContext.current
   val lifecycleOwner = LocalLifecycleOwner.current
@@ -141,8 +148,12 @@ fun RtspStreamTile(
   val canCaptureBitmap = !useSurfaceView
 
   val player =
-    remember(camera.id, streamUrl, camera.useTcp, preferSoftwareDecoding) {
-      val loadControl =
+    if (!liveDecode) {
+      // Frozen tile: no decoder is held; the last captured frame is shown instead.
+      null
+    } else {
+      remember(camera.id, streamUrl, camera.useTcp, preferSoftwareDecoding, playerRegistry) {
+        val loadControl =
         DefaultLoadControl.Builder()
           .setBufferDurationsMs(
             /* minBufferMs = */ 500,
@@ -169,16 +180,29 @@ fun RtspStreamTile(
           ExoPlayer.Builder(context)
         }
 
-      builder
-        .setLoadControl(loadControl)
-        .build()
-        .apply {
-          playWhenReady = true
-          volume = if (isAudioEnabled) 1f else 0f
+      val factory: () -> ExoPlayer = {
+        builder
+          .setLoadControl(loadControl)
+          .build()
+          .apply {
+            playWhenReady = true
+            volume = if (isAudioEnabled) 1f else 0f
+          }
+      }
+      if (playerRegistry != null) {
+        // Registry keeps the player across grid re-layouts so switching 4↔9↔16
+        // doesn't tear down and reconnect streams that stay in the live budget.
+        playerRegistry.obtain(camera.id, "$streamUrl|${camera.useTcp}|$preferSoftwareDecoding") {
+          factory()
         }
+      } else {
+        factory()
+      }
     }
+  }
 
   LaunchedEffect(player, isAudioEnabled) {
+    if (player == null) return@LaunchedEffect
     player.volume = if (isAudioEnabled) 1f else 0f
     // Muting alone still decodes the audio track; disable it entirely to save CPU.
     player.trackSelectionParameters =
@@ -189,6 +213,7 @@ fun RtspStreamTile(
   }
 
   LaunchedEffect(player, streamUrl, camera.useTcp, retryNonce) {
+    if (player == null) return@LaunchedEffect
     status = StreamStatus.CONNECTING
     // Keep the error card up during retries so failing tiles don't flash
     // between error and "connecting" states; only a fresh connect clears it.
@@ -229,13 +254,37 @@ fun RtspStreamTile(
 
   // Auto-reconnect loop when stream fails or disconnects (exponential backoff)
   LaunchedEffect(status, autoReconnect, reconnectDelaySec) {
-    if (status == StreamStatus.ERROR && autoReconnect) {
+    if (player != null && status == StreamStatus.ERROR && autoReconnect) {
       delay(reconnectBackoffMs(reconnectDelaySec, errorAttempts))
       retryNonce++
     }
   }
 
+  // Snapshot the live frame periodically (and on first ready) so a tile that is
+  // later frozen by the decode budget still shows its most recent picture.
+  val captureSnapshot: () -> Unit = {
+    if (onFrameCaptured != null) {
+      val tv = playerViewRef.view?.videoSurfaceView as? TextureView
+      if (tv != null && tv.isAvailable && tv.width > 0 && tv.height > 0) {
+        runCatching {
+          val w = 320
+          val h = ((320f * tv.height) / tv.width).toInt().coerceIn(90, 720)
+          tv.getBitmap(w, h)
+        }.getOrNull()?.let { onFrameCaptured(it) }
+      }
+    }
+  }
+  LaunchedEffect(player) {
+    if (player != null) {
+      while (true) {
+        delay(3_000L)
+        captureSnapshot()
+      }
+    }
+  }
+
   DisposableEffect(player) {
+    if (player == null) return@DisposableEffect
     val listener =
       object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -249,6 +298,7 @@ fun RtspStreamTile(
               status = StreamStatus.LIVE
               errorText = null
               errorAttempts = 0
+              captureSnapshot()
             }
             Player.STATE_ENDED -> {
               status = StreamStatus.ERROR
@@ -332,11 +382,16 @@ fun RtspStreamTile(
       lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
       player.removeListener(listener)
       player.removeAnalyticsListener(analyticsListener)
-      player.release()
+      // Registry-managed players outlive the tile (grid re-layout); only
+      // standalone (fullscreen) players are released here.
+      if (playerRegistry == null) {
+        player.release()
+      }
     }
   }
 
   LaunchedEffect(player, camera.id, status, errorText, resolutionLabel, videoWidth, videoHeight) {
+    if (player == null) return@LaunchedEffect
     val sourceId = "fg_${camera.id}_${System.identityHashCode(player)}"
     StreamFrameHub.updateRuntimeInfo(
       cameraId = camera.id,
@@ -365,44 +420,67 @@ fun RtspStreamTile(
     modifier = modifier.testTag("camera_tile_${camera.id}"),
   ) { focused ->
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-      // Re-create the PlayerView when the render surface type flips so the
-      // TextureView / SurfaceView A/B setting takes effect live on the TV.
-      key(useSurfaceView) {
-      AndroidView(
-        factory = { ctx ->
-          val view =
-            (LayoutInflater.from(ctx)
-              .inflate(
-                if (useSurfaceView) R.layout.rtsp_player_view_surface else R.layout.rtsp_player_view,
-                null,
-                false,
-              ) as PlayerView)
-          view.player = player
-          // Prevent AndroidView / PlayerView from stealing D-pad focus on Android TV
-          view.isFocusable = false
-          view.isFocusableInTouchMode = false
-          view.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-          view.resizeMode =
-            if (scaleMode == ScaleMode.FILL) AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-            else AspectRatioFrameLayout.RESIZE_MODE_FIT
-          playerViewRef.view = view
-          view
-        },
-        update = { view ->
-          playerViewRef.view = view
-          if (view.player !== player) view.player = player
-          view.resizeMode =
-            if (scaleMode == ScaleMode.FILL) AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-            else AspectRatioFrameLayout.RESIZE_MODE_FIT
-        },
-        modifier = Modifier.fillMaxSize(),
-      )
+      if (player == null) {
+        // Frozen tile (decode budget): last captured frame + badge, no decoder held.
+        val frozen: Bitmap? = frozenFrame
+        if (frozen != null && !frozen.isRecycled) {
+          Image(
+            bitmap = frozen.asImageBitmap(),
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize(),
+          )
+        }
+        Text(
+          text = "定格",
+          fontSize = 10.sp,
+          color = Color.White,
+          modifier =
+            Modifier.align(Alignment.BottomStart)
+              .padding(6.dp)
+              .background(Color.Black.copy(alpha = 0.62f), RoundedCornerShape(6.dp))
+              .padding(horizontal = 6.dp, vertical = 2.dp),
+        )
+      } else {
+        // Re-create the PlayerView when the render surface type flips so the
+        // TextureView / SurfaceView A/B setting takes effect live on the TV.
+        key(useSurfaceView) {
+          AndroidView(
+            factory = { ctx ->
+              val view =
+                (LayoutInflater.from(ctx)
+                  .inflate(
+                    if (useSurfaceView) R.layout.rtsp_player_view_surface else R.layout.rtsp_player_view,
+                    null,
+                    false,
+                  ) as PlayerView)
+              view.player = player
+              // Prevent AndroidView / PlayerView from stealing D-pad focus on Android TV
+              view.isFocusable = false
+              view.isFocusableInTouchMode = false
+              view.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+              view.resizeMode =
+                if (scaleMode == ScaleMode.FILL) AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                else AspectRatioFrameLayout.RESIZE_MODE_FIT
+              playerViewRef.view = view
+              view
+            },
+            update = { view ->
+              playerViewRef.view = view
+              if (view.player !== player) view.player = player
+              view.resizeMode =
+                if (scaleMode == ScaleMode.FILL) AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                else AspectRatioFrameLayout.RESIZE_MODE_FIT
+            },
+            modifier = Modifier.fillMaxSize(),
+          )
+        }
       }
 
       // Center connecting / error state overlay. The error card stays up during
       // retries (errorText preserved) so failing tiles never flash the spinner.
       when {
-        errorText != null -> {
+        player != null && errorText != null -> {
           Column(
             modifier =
               Modifier.align(Alignment.Center)
@@ -433,7 +511,7 @@ fun RtspStreamTile(
             }
           }
         }
-        status == StreamStatus.CONNECTING -> {
+        player != null && status == StreamStatus.CONNECTING -> {
           Column(
             modifier = Modifier.align(Alignment.Center),
             horizontalAlignment = Alignment.CenterHorizontally,

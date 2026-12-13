@@ -1,5 +1,6 @@
 package com.example.ui.player
 
+import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -9,7 +10,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -21,6 +25,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
+import androidx.media3.exoplayer.ExoPlayer
 import com.example.data.local.CameraEntity
 import com.example.data.preferences.MonitorSettings
 import com.example.model.AudioMode
@@ -45,9 +50,53 @@ fun CameraGridBoard(
   topRowUpFocusRequester: FocusRequester? = null,
   restoreFocusCameraId: Long? = null,
   onRestoredFocus: () -> Unit = {},
+  memoryPressure: Boolean = false,
 ) {
+  val mode = settings.gridMode
+  val slotsPerPage = mode.maxSlots
+  val startIndex = pageIndex * slotsPerPage
+  val pageCameras =
+    (0 until slotsPerPage).map { offset -> cameras.getOrNull(startIndex + offset) }
+
+  // Owned at board level so live players survive grid re-layouts (D/K budget).
+  val playerRegistry = remember { TilePlayerRegistry<ExoPlayer> { it.release() } }
+  val frozenFrames = remember { mutableStateMapOf<Long, Bitmap>() }
+  val recencyIds = remember { mutableStateListOf<Long>() }
+
   // If a camera is opened in fullscreen inspection mode, show it in 1x1
   val fullscreenCamera = focusedCameraId?.let { id -> cameras.firstOrNull { it.id == id } }
+  val visibleIds =
+    if (fullscreenCamera != null) emptyList() else pageCameras.filterNotNull().map { it.id }
+  val focusForBudget = activeTileCameraId ?: focusedCameraId
+  val gridLiveIds =
+    if (fullscreenCamera != null) {
+      emptySet()
+    } else {
+      liveBudgetIds(
+        visibleIds = visibleIds,
+        focusedId = focusForBudget,
+        recencyIds = recencyIds.toList(),
+        budget = if (memoryPressure) 1 else settings.gridLiveBudget,
+      )
+    }
+
+  LaunchedEffect(focusForBudget) {
+    val id = focusForBudget
+    if (id != null && recencyIds.firstOrNull() != id) {
+      recencyIds.remove(id)
+      recencyIds.add(0, id)
+    }
+  }
+  LaunchedEffect(visibleIds) {
+    visibleIds.forEach { id -> if (id !in recencyIds) recencyIds.add(id) }
+  }
+  LaunchedEffect(gridLiveIds) {
+    playerRegistry.retainOnly(gridLiveIds)
+  }
+  DisposableEffect(playerRegistry) {
+    onDispose { playerRegistry.releaseAll() }
+  }
+
   if (fullscreenCamera != null) {
     val slotNum = cameras.indexOfFirst { it.id == fullscreenCamera.id } + 1
     var tileModifier = modifier.fillMaxSize()
@@ -99,11 +148,6 @@ fun CameraGridBoard(
     return
   }
 
-  val mode = settings.gridMode
-  val slotsPerPage = mode.maxSlots
-  val startIndex = pageIndex * slotsPerPage
-  val pageCameras =
-    (0 until slotsPerPage).map { offset -> cameras.getOrNull(startIndex + offset) }
   val isCompactTile = mode == GridLayoutMode.SIXTEEN || mode == GridLayoutMode.NINE
   // Grid tiles stagger their initial RTSP connects so large layouts
   // don't open every session at once; retries skip the stagger.
@@ -138,6 +182,9 @@ fun CameraGridBoard(
         topRowUpFocusRequester = topRowUpFocusRequester,
         restoreTargetIndex = restoreTargetIndex,
         restoreFocusRequester = restoreFocusRequester,
+        liveIds = gridLiveIds,
+        playerRegistry = playerRegistry,
+        frozenFrames = frozenFrames,
         onCameraClick = onCameraClick,
         onCameraFocusChanged = onCameraFocusChanged,
         onEmptySlotClick = onEmptySlotClick,
@@ -184,6 +231,9 @@ fun CameraGridBoard(
                 settings = settings,
                 compactMode = isCompactTile,
                 connectDelayMs = slotConnectDelayMs(slotIdx),
+                liveIds = gridLiveIds,
+                playerRegistry = playerRegistry,
+                frozenFrames = frozenFrames,
                 onCameraClick = onCameraClick,
                 onCameraFocusChanged = onCameraFocusChanged,
                 onEmptySlotClick = onEmptySlotClick,
@@ -208,6 +258,9 @@ private fun OnePlusFiveGrid(
   topRowUpFocusRequester: FocusRequester?,
   restoreTargetIndex: Int,
   restoreFocusRequester: FocusRequester,
+  liveIds: Set<Long>,
+  playerRegistry: TilePlayerRegistry<ExoPlayer>,
+  frozenFrames: MutableMap<Long, Bitmap>,
   onCameraClick: (CameraEntity) -> Unit,
   onCameraFocusChanged: (Long, Boolean) -> Unit,
   onEmptySlotClick: () -> Unit,
@@ -237,6 +290,9 @@ private fun OnePlusFiveGrid(
           settings = settings,
           compactMode = false,
           connectDelayMs = gridConnectDelayMs(startIndex),
+          liveIds = liveIds,
+          playerRegistry = playerRegistry,
+          frozenFrames = frozenFrames,
           onCameraClick = onCameraClick,
           onCameraFocusChanged = onCameraFocusChanged,
           onEmptySlotClick = onEmptySlotClick,
@@ -253,8 +309,11 @@ private fun OnePlusFiveGrid(
               activeTileCameraId = activeTileCameraId,
               settings = settings,
               compactMode = true,
-              connectDelayMs = gridConnectDelayMs(startIndex + i),
-              onCameraClick = onCameraClick,
+          connectDelayMs = gridConnectDelayMs(startIndex + i),
+          liveIds = liveIds,
+          playerRegistry = playerRegistry,
+          frozenFrames = frozenFrames,
+          onCameraClick = onCameraClick,
               onCameraFocusChanged = onCameraFocusChanged,
               onEmptySlotClick = onEmptySlotClick,
               modifier = slotModifier(Modifier.weight(1f).fillMaxWidth(), i, isTopEdge = i == 1),
@@ -274,6 +333,9 @@ private fun OnePlusFiveGrid(
             settings = settings,
             compactMode = true,
             connectDelayMs = gridConnectDelayMs(startIndex + i),
+            liveIds = liveIds,
+            playerRegistry = playerRegistry,
+            frozenFrames = frozenFrames,
             onCameraClick = onCameraClick,
             onCameraFocusChanged = onCameraFocusChanged,
             onEmptySlotClick = onEmptySlotClick,
@@ -292,6 +354,9 @@ private fun OnePlusFiveGrid(
         settings = settings,
         compactMode = false,
         connectDelayMs = gridConnectDelayMs(startIndex),
+        liveIds = liveIds,
+        playerRegistry = playerRegistry,
+        frozenFrames = frozenFrames,
         onCameraClick = onCameraClick,
         onCameraFocusChanged = onCameraFocusChanged,
         onEmptySlotClick = onEmptySlotClick,
@@ -309,6 +374,9 @@ private fun OnePlusFiveGrid(
             settings = settings,
             compactMode = true,
             connectDelayMs = gridConnectDelayMs(startIndex + i),
+            liveIds = liveIds,
+            playerRegistry = playerRegistry,
+            frozenFrames = frozenFrames,
             onCameraClick = onCameraClick,
             onCameraFocusChanged = onCameraFocusChanged,
             onEmptySlotClick = onEmptySlotClick,
@@ -328,6 +396,9 @@ private fun OnePlusFiveGrid(
             settings = settings,
             compactMode = true,
             connectDelayMs = gridConnectDelayMs(startIndex + i),
+            liveIds = liveIds,
+            playerRegistry = playerRegistry,
+            frozenFrames = frozenFrames,
             onCameraClick = onCameraClick,
             onCameraFocusChanged = onCameraFocusChanged,
             onEmptySlotClick = onEmptySlotClick,
@@ -347,6 +418,9 @@ private fun GridSlotContent(
   settings: MonitorSettings,
   compactMode: Boolean,
   connectDelayMs: Long = 0L,
+  liveIds: Set<Long>,
+  playerRegistry: TilePlayerRegistry<ExoPlayer>,
+  frozenFrames: MutableMap<Long, Bitmap>,
   onCameraClick: (CameraEntity) -> Unit,
   onCameraFocusChanged: (Long, Boolean) -> Unit,
   onEmptySlotClick: () -> Unit,
@@ -380,6 +454,13 @@ private fun GridSlotContent(
       preferSoftwareDecoding = settings.preferSoftwareDecodingInGrid && settings.gridMode != GridLayoutMode.ONE,
       useSurfaceView = settings.gridUseSurfaceView,
       connectDelayMs = connectDelayMs,
+      liveDecode = camera.id in liveIds,
+      playerRegistry = playerRegistry,
+      frozenFrame = frozenFrames[camera.id],
+      onFrameCaptured = { bmp ->
+        frozenFrames[camera.id]?.recycle()
+        frozenFrames[camera.id] = bmp
+      },
     )
   }
 }

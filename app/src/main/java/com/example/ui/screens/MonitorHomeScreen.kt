@@ -168,6 +168,14 @@ fun MonitorHomeScreen(
   var prevQuickAddOpen by remember { mutableStateOf(false) }
 
   // Enter fullscreen cleanly with hidden HUD & focus on video; restore grid focus when exiting
+  // Auto-clear the memory-pressure flag after a cooldown so the grid budget recovers.
+  LaunchedEffect(state.memoryPressure) {
+    if (state.memoryPressure) {
+      delay(60_000L)
+      viewModel.onMemoryPressure(false)
+    }
+  }
+
   LaunchedEffect(state.focusedCameraId, state.activeOverlay) {
     val curFocused = state.focusedCameraId
     val now = System.currentTimeMillis()
@@ -624,6 +632,7 @@ fun MonitorHomeScreen(
               focusedCameraId = null,
               activeTileCameraId = state.activeTileCameraId,
               settings = state.settings,
+              memoryPressure = state.memoryPressure,
               onCameraClick = { cam -> viewModel.setFocusedCamera(cam.id) },
               onCameraFocusChanged = viewModel::onTileFocusChanged,
               onEmptySlotClick = { showQuickAddDialog = true },
@@ -733,6 +742,7 @@ fun MonitorHomeScreen(
               onTogglePreferSubStream = viewModel::setPreferSubStreamInGrid,
               onTogglePreferSoftwareDecoding = viewModel::setPreferSoftwareDecodingInGrid,
               onToggleGridSurfaceView = viewModel::setGridUseSurfaceView,
+              onSelectGridLiveBudget = viewModel::setGridLiveBudget,
               onToggleAutoReconnect = viewModel::setAutoReconnect,
               onSelectReconnectDelay = viewModel::setReconnectDelaySec,
               onSelectCarouselInterval = viewModel::setCarouselIntervalSec,

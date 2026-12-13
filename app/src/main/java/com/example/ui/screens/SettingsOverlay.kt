@@ -99,6 +99,7 @@ fun SettingsOverlay(
   onTogglePreferSubStream: (Boolean) -> Unit,
   onTogglePreferSoftwareDecoding: (Boolean) -> Unit,
   onToggleGridSurfaceView: (Boolean) -> Unit,
+  onSelectGridLiveBudget: (Int) -> Unit,
   onToggleAutoReconnect: (Boolean) -> Unit,
   onSelectReconnectDelay: (Int) -> Unit,
   onSelectCarouselInterval: (Int) -> Unit,
@@ -248,6 +249,7 @@ fun SettingsOverlay(
                   onTogglePreferSubStream = onTogglePreferSubStream,
                   onTogglePreferSoftwareDecoding = onTogglePreferSoftwareDecoding,
                   onToggleGridSurfaceView = onToggleGridSurfaceView,
+                  onSelectGridLiveBudget = onSelectGridLiveBudget,
                   onToggleAutoReconnect = onToggleAutoReconnect,
                   onSelectReconnectDelay = onSelectReconnectDelay,
                   onSelectCarouselInterval = onSelectCarouselInterval,
@@ -304,6 +306,7 @@ fun SettingsOverlay(
                   onTogglePreferSubStream = onTogglePreferSubStream,
                   onTogglePreferSoftwareDecoding = onTogglePreferSoftwareDecoding,
                   onToggleGridSurfaceView = onToggleGridSurfaceView,
+                  onSelectGridLiveBudget = onSelectGridLiveBudget,
                   onToggleAutoReconnect = onToggleAutoReconnect,
                   onSelectReconnectDelay = onSelectReconnectDelay,
                   onSelectCarouselInterval = onSelectCarouselInterval,
@@ -341,6 +344,7 @@ private fun SettingsCategoryDetailPane(
   onTogglePreferSubStream: (Boolean) -> Unit,
   onTogglePreferSoftwareDecoding: (Boolean) -> Unit,
   onToggleGridSurfaceView: (Boolean) -> Unit,
+  onSelectGridLiveBudget: (Int) -> Unit,
   onToggleAutoReconnect: (Boolean) -> Unit,
   onSelectReconnectDelay: (Int) -> Unit,
   onSelectCarouselInterval: (Int) -> Unit,
@@ -445,6 +449,27 @@ private fun SettingsCategoryDetailPane(
           checked = settings.gridUseSurfaceView,
           onCheckedChange = onToggleGridSurfaceView,
         )
+
+        SettingSubLabel("多宫格同时解码路数（解码预算）")
+        Text(
+          text = "超出路数的格子显示最后一帧定格画面，焦点移到哪格就实时解码哪格；硬解建议 4，软解可选 6–8",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          listOf(4 to "4 路", 6 to "6 路", 8 to "8 路", 0 to "全部").forEach { (n, label) ->
+            TvActionButton(
+              onClick = { onSelectGridLiveBudget(n) },
+              selected = settings.gridLiveBudget == n,
+              modifier = Modifier.testTag("setting_live_budget_$n"),
+            ) {
+              Text(label)
+            }
+          }
+        }
 
         SettingSubLabel("多画面声音输出")
         FlowRow(

@@ -76,6 +76,7 @@ data class MonitorUiState(
   val activeOverlay: MonitorOverlay = MonitorOverlay.NONE,
   val isHudVisible: Boolean = true,
   val snackbarMessage: String? = null,
+  val memoryPressure: Boolean = false,
 )
 
 private data class TransientMonitorState(
@@ -85,6 +86,7 @@ private data class TransientMonitorState(
   val activeOverlay: MonitorOverlay = MonitorOverlay.NONE,
   val isHudVisible: Boolean = true,
   val snackbarMessage: String? = null,
+  val memoryPressure: Boolean = false,
 )
 
 class MonitorViewModel(application: Application) : AndroidViewModel(application) {
@@ -227,6 +229,7 @@ class MonitorViewModel(application: Application) : AndroidViewModel(application)
           activeOverlay = local.activeOverlay,
           isHudVisible = local.isHudVisible,
           snackbarMessage = local.snackbarMessage,
+          memoryPressure = local.memoryPressure,
         )
       }
       .stateIn(
@@ -602,6 +605,14 @@ class MonitorViewModel(application: Application) : AndroidViewModel(application)
 
   fun setGridUseSurfaceView(enabled: Boolean) {
     viewModelScope.launch { settingsRepository.setGridUseSurfaceView(enabled) }
+  }
+
+  fun setGridLiveBudget(budget: Int) {
+    viewModelScope.launch { settingsRepository.setGridLiveBudget(budget) }
+  }
+
+  fun onMemoryPressure(active: Boolean) {
+    transientState.update { it.copy(memoryPressure = active) }
   }
 
   fun discoverOnvifDevices() {

@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.ComponentCallbacks2
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.Bundle
@@ -20,11 +21,27 @@ class MainActivity : ComponentActivity() {
   private var isInPipMode by mutableStateOf(false)
   private lateinit var monitorViewModel: MonitorViewModel
 
+  private val memoryCallbacks =
+    object : ComponentCallbacks2 {
+      override fun onConfigurationChanged(newConfig: Configuration) = Unit
+
+      override fun onLowMemory() {
+        monitorViewModel.onMemoryPressure(true)
+      }
+
+      override fun onTrimMemory(level: Int) {
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+          monitorViewModel.onMemoryPressure(true)
+        }
+      }
+    }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
     monitorViewModel = ViewModelProvider(this)[MonitorViewModel::class.java]
     handleFocusIntent(intent)
+    registerComponentCallbacks(memoryCallbacks)
 
     setContent {
       MyApplicationTheme {
@@ -34,6 +51,11 @@ class MainActivity : ComponentActivity() {
         )
       }
     }
+  }
+
+  override fun onDestroy() {
+    unregisterComponentCallbacks(memoryCallbacks)
+    super.onDestroy()
   }
 
   override fun onNewIntent(intent: Intent) {
