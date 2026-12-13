@@ -360,12 +360,7 @@ private fun GridSlotContent(
       modifier = modifier,
     )
   } else {
-    val isAudioEnabled =
-      when (settings.audioMode) {
-        AudioMode.MUTE_ALL -> false
-        AudioMode.ALL_UNMUTED -> true
-        AudioMode.FOCUSED_ONLY -> activeTileCameraId == camera.id
-      }
+    val isAudioEnabled = gridTileAudioEnabled(settings.audioMode, isFocused = activeTileCameraId == camera.id)
     val preferSubStream =
       settings.preferSubStreamInGrid && settings.gridMode != GridLayoutMode.ONE
     RtspStreamTile(

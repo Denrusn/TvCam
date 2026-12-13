@@ -1,6 +1,7 @@
 package com.example.ui.player
 
 import androidx.media3.common.PlaybackException
+import com.example.model.AudioMode
 
 internal fun <T> softwareFirst(codecs: List<T>, isSoftware: (T) -> Boolean): List<T> {
   val (software, other) = codecs.partition(isSoftware)
@@ -29,3 +30,22 @@ fun gridConnectDelayMs(slotIndex: Int): Long {
   val steps = (slotIndex - GRID_STAGGER_FREE_SLOTS + 1).coerceAtLeast(0)
   return (steps * GRID_STAGGER_STEP_MS).coerceAtMost(GRID_STAGGER_MAX_MS)
 }
+
+private const val RECONNECT_MAX_BACKOFF_MS = 60_000L
+
+/**
+ * Exponential retry backoff: base * 2^(attempts-1) capped at 60s, so failing tiles
+ * stop hammering the camera and stop flickering between error and connecting states.
+ */
+fun reconnectBackoffMs(baseDelaySec: Int, attempts: Int): Long {
+  val baseMs = baseDelaySec.coerceIn(1, 3600) * 1_000L
+  val shift = (attempts - 1).coerceIn(0, 3)
+  return (baseMs shl shift).coerceAtMost(RECONNECT_MAX_BACKOFF_MS)
+}
+
+/**
+ * Grid tiles only output (and decode) audio for the focused tile; muted/unfocused tiles
+ * have their audio track disabled entirely to save CPU and bandwidth.
+ */
+fun gridTileAudioEnabled(mode: AudioMode, isFocused: Boolean): Boolean =
+  mode != AudioMode.MUTE_ALL && isFocused

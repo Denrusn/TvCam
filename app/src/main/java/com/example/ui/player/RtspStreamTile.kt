@@ -72,6 +72,7 @@ import com.example.R
 import com.example.data.local.CameraEntity
 import com.example.model.ScaleMode
 import com.example.model.StreamStatus
+import com.example.model.deriveSubStreamUrl
 import com.example.network.StreamFrameHub
 import com.example.network.StreamFrameSource
 import com.example.network.StreamRuntimeInfo
@@ -132,6 +133,9 @@ fun RtspStreamTile(
   var connectedOnce by remember(camera.id, streamUrl, camera.useTcp, preferSoftwareDecoding) {
     mutableStateOf(false)
   }
+  var errorAttempts by remember(camera.id, streamUrl, camera.useTcp, preferSoftwareDecoding) {
+    mutableIntStateOf(0)
+  }
   var isTileFocused by remember { mutableStateOf(false) }
   val playerViewRef = remember(camera.id, streamUrl, camera.useTcp, preferSoftwareDecoding) { PlayerViewRef() }
   val canCaptureBitmap = !useSurfaceView
@@ -176,11 +180,21 @@ fun RtspStreamTile(
 
   LaunchedEffect(player, isAudioEnabled) {
     player.volume = if (isAudioEnabled) 1f else 0f
+    // Muting alone still decodes the audio track; disable it entirely to save CPU.
+    player.trackSelectionParameters =
+      player.trackSelectionParameters
+        .buildUpon()
+        .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_AUDIO, !isAudioEnabled)
+        .build()
   }
 
   LaunchedEffect(player, streamUrl, camera.useTcp, retryNonce) {
     status = StreamStatus.CONNECTING
-    errorText = null
+    // Keep the error card up during retries so failing tiles don't flash
+    // between error and "connecting" states; only a fresh connect clears it.
+    if (errorAttempts == 0) {
+      errorText = null
+    }
     // Stagger the very first connection of each grid tile so large layouts
     // don't open all RTSP sessions at once; later retries skip the stagger.
     if (!connectedOnce) {
@@ -213,10 +227,10 @@ fun RtspStreamTile(
     }
   }
 
-  // Auto-reconnect loop when stream fails or disconnects
+  // Auto-reconnect loop when stream fails or disconnects (exponential backoff)
   LaunchedEffect(status, autoReconnect, reconnectDelaySec) {
     if (status == StreamStatus.ERROR && autoReconnect) {
-      delay(reconnectDelaySec * 1000L)
+      delay(reconnectBackoffMs(reconnectDelaySec, errorAttempts))
       retryNonce++
     }
   }
@@ -234,6 +248,7 @@ fun RtspStreamTile(
             Player.STATE_READY -> {
               status = StreamStatus.LIVE
               errorText = null
+              errorAttempts = 0
             }
             Player.STATE_ENDED -> {
               status = StreamStatus.ERROR
@@ -252,6 +267,7 @@ fun RtspStreamTile(
         }
 
         override fun onPlayerError(error: PlaybackException) {
+          errorAttempts++
           status = StreamStatus.ERROR
           errorText = playbackErrorLabel(error.errorCode)
         }
@@ -383,29 +399,10 @@ fun RtspStreamTile(
       )
       }
 
-      // Center connecting / error state overlay
-      when (status) {
-        StreamStatus.CONNECTING -> {
-          Column(
-            modifier = Modifier.align(Alignment.Center),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-          ) {
-            CircularProgressIndicator(
-              modifier = Modifier.size(if (compactMode) 20.dp else 28.dp),
-              strokeWidth = 2.5.dp,
-              color = MaterialTheme.colorScheme.primary,
-            )
-            if (!compactMode) {
-              Text(
-                text = "正在连接...",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-            }
-          }
-        }
-        StreamStatus.ERROR -> {
+      // Center connecting / error state overlay. The error card stays up during
+      // retries (errorText preserved) so failing tiles never flash the spinner.
+      when {
+        errorText != null -> {
           Column(
             modifier =
               Modifier.align(Alignment.Center)
@@ -429,14 +426,34 @@ fun RtspStreamTile(
             )
             if (autoReconnect && !compactMode) {
               Text(
-                text = "${reconnectDelaySec}秒后自动重连",
+                text = "${reconnectBackoffMs(reconnectDelaySec, errorAttempts) / 1000}秒后自动重连",
                 fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
             }
           }
         }
-        StreamStatus.LIVE -> Unit
+        status == StreamStatus.CONNECTING -> {
+          Column(
+            modifier = Modifier.align(Alignment.Center),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            CircularProgressIndicator(
+              modifier = Modifier.size(if (compactMode) 20.dp else 28.dp),
+              strokeWidth = 2.5.dp,
+              color = MaterialTheme.colorScheme.primary,
+            )
+            if (!compactMode) {
+              Text(
+                text = "正在连接...",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+        }
+        else -> Unit
       }
 
       // Top OSD Bar: in fullscreen mode controlled strictly by showOsd (hidden by default);
@@ -494,9 +511,13 @@ fun RtspStreamTile(
               Text(
                 text = buildString {
                   append(if (camera.useTcp) "TCP" else "UDP")
-                  if (camera.subRtspUrl.isNotBlank() && streamUrl == camera.subRtspUrl) {
+                  val isSubPlayback = streamUrl != camera.rtspUrl
+                  if (isSubPlayback) {
                     append(" · 子码流")
-                  } else if (camera.subRtspUrl.isNotBlank() && isFullscreen) {
+                  } else if (
+                    isFullscreen &&
+                      (camera.subRtspUrl.isNotBlank() || deriveSubStreamUrl(camera.rtspUrl) != null)
+                  ) {
                     append(" · 主码流")
                   }
                   if (resolutionLabel != null) {

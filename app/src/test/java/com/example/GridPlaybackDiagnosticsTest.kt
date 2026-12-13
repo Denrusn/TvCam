@@ -2,10 +2,14 @@ package com.example
 
 import androidx.media3.common.PlaybackException
 import com.example.data.preferences.MonitorSettings
+import com.example.model.AudioMode
+import com.example.ui.player.gridTileAudioEnabled
 import com.example.ui.player.playbackErrorLabel
+import com.example.ui.player.reconnectBackoffMs
 import com.example.ui.player.softwareFirst
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GridPlaybackDiagnosticsTest {
@@ -37,5 +41,27 @@ class GridPlaybackDiagnosticsTest {
     val defaults = MonitorSettings()
     assertFalse("TextureView must stay the default grid renderer", defaults.gridUseSurfaceView)
     assertFalse(defaults.preferSoftwareDecodingInGrid)
+  }
+
+  @Test
+  fun reconnectBackoffGrowsExponentiallyAndCapsAtOneMinute() {
+    assertEquals(5_000L, reconnectBackoffMs(baseDelaySec = 5, attempts = 1))
+    assertEquals(10_000L, reconnectBackoffMs(baseDelaySec = 5, attempts = 2))
+    assertEquals(20_000L, reconnectBackoffMs(baseDelaySec = 5, attempts = 3))
+    assertEquals(40_000L, reconnectBackoffMs(baseDelaySec = 5, attempts = 4))
+    assertEquals(40_000L, reconnectBackoffMs(baseDelaySec = 5, attempts = 10))
+    assertEquals(60_000L, reconnectBackoffMs(baseDelaySec = 10, attempts = 4))
+  }
+
+  @Test
+  fun gridTilesOnlyOutputAudioOnFocusedTile() {
+    assertFalse(gridTileAudioEnabled(AudioMode.MUTE_ALL, isFocused = true))
+    assertFalse(gridTileAudioEnabled(AudioMode.FOCUSED_ONLY, isFocused = false))
+    assertTrue(gridTileAudioEnabled(AudioMode.FOCUSED_ONLY, isFocused = true))
+    assertFalse(
+      "unfocused tiles must not decode audio even in ALL mode",
+      gridTileAudioEnabled(AudioMode.ALL_UNMUTED, isFocused = false),
+    )
+    assertTrue(gridTileAudioEnabled(AudioMode.ALL_UNMUTED, isFocused = true))
   }
 }

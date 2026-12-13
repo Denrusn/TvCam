@@ -2,6 +2,7 @@ package com.example.data.repository
 
 import com.example.data.local.CameraDao
 import com.example.data.local.CameraEntity
+import com.example.model.deriveSubStreamUrl
 import kotlinx.coroutines.flow.Flow
 
 class CameraRepository(private val cameraDao: CameraDao) {
@@ -207,6 +208,7 @@ class CameraRepository(private val cameraDao: CameraDao) {
           sortOrder = baseOrder + idx,
           enabled = entry.enabled,
           useTcp = entry.useTcp,
+          subRtspUrl = deriveSubStreamUrl(entry.rtspUrl.trim()) ?: "",
         )
       }
     cameraDao.insertCameras(entities)

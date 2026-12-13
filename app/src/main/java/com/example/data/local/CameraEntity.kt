@@ -2,6 +2,7 @@ package com.example.data.local
 
 import androidx.room.Entity
 import androidx.room.PrimaryKey
+import com.example.model.deriveSubStreamUrl
 
 @Entity(tableName = "cameras")
 data class CameraEntity(
@@ -25,6 +26,7 @@ data class CameraEntity(
     get() = onvifXAddr.isNotBlank()
 
   fun effectiveStreamUrl(preferSubStream: Boolean): String {
-    return if (preferSubStream && subRtspUrl.isNotBlank()) subRtspUrl else rtspUrl
+    if (!preferSubStream) return rtspUrl
+    return subRtspUrl.ifBlank { deriveSubStreamUrl(rtspUrl) ?: rtspUrl }
   }
 }
