@@ -25,6 +25,16 @@ private const val GRID_STAGGER_STEP_MS = 220L
 private const val GRID_STAGGER_FREE_SLOTS = 2
 private const val GRID_STAGGER_MAX_MS = 3_000L
 
+/**
+ * Rotation windows shorter than the RTSP connect timeout evict tiles before they ever reach
+ * STATE_READY (reconnect storm). Keep user-chosen intervals, but never below timeout + 2s;
+ * rotateSec <= 0 keeps rotation disabled.
+ */
+fun effectiveRotationIntervalSec(rotateSec: Int, connectTimeoutSec: Int): Int {
+  if (rotateSec <= 0) return 0
+  return maxOf(rotateSec, connectTimeoutSec.coerceIn(1, 60) + 2)
+}
+
 /** Connection start offset for grid tiles so large layouts don't open every RTSP session at once. */
 fun gridConnectDelayMs(slotIndex: Int): Long {
   val steps = (slotIndex - GRID_STAGGER_FREE_SLOTS + 1).coerceAtLeast(0)

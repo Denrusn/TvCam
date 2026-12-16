@@ -3,6 +3,7 @@ package com.example
 import androidx.media3.common.PlaybackException
 import com.example.data.preferences.MonitorSettings
 import com.example.model.AudioMode
+import com.example.ui.player.effectiveRotationIntervalSec
 import com.example.ui.player.gridTileAudioEnabled
 import com.example.ui.player.playbackErrorLabel
 import com.example.ui.player.reconnectBackoffMs
@@ -37,18 +38,35 @@ class GridPlaybackDiagnosticsTest {
   }
 
   @Test
-  fun gridRenderAndSoftwareDecodeExperimentsAreOptIn() {
+  fun gridRenderStaysOptInButSoftwareDecodeIsDefaultForLargeGrids() {
     val defaults = MonitorSettings()
     assertFalse("TextureView must stay the default grid renderer", defaults.gridUseSurfaceView)
-    assertFalse(defaults.preferSoftwareDecodingInGrid)
+    assertTrue(
+      "software decode must default on: TV HW decoder concurrency (2-4) starves 15-camera grids",
+      defaults.preferSoftwareDecodingInGrid,
+    )
+    assertEquals(
+      "decode budget must default to the HW-safe 4 tiles",
+      4,
+      defaults.gridLiveBudget,
+    )
   }
 
   @Test
-  fun tinycamAlignedDefaultsAreRotatingFiveSecondsAndAutoMainUpgrade() {
+  fun tinycamAlignedDefaultsAreRotatingFifteenSecondsAndAutoMainUpgrade() {
     val defaults = MonitorSettings()
-    assertEquals(5, defaults.gridRotateIntervalSec)
+    assertEquals(15, defaults.gridRotateIntervalSec)
     assertTrue(defaults.fullscreenAutoMainStream)
     assertEquals(10, defaults.connectTimeoutSec)
+  }
+
+  @Test
+  fun effectiveRotationIntervalFloorsAtConnectTimeoutPlusTwoSeconds() {
+    assertEquals(0, effectiveRotationIntervalSec(0, 10))
+    assertEquals(15, effectiveRotationIntervalSec(15, 10))
+    assertEquals(12, effectiveRotationIntervalSec(5, 10))
+    assertEquals(7, effectiveRotationIntervalSec(5, 5))
+    assertEquals(3, effectiveRotationIntervalSec(3, 1))
   }
 
   @Test

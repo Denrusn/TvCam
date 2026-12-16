@@ -66,15 +66,17 @@ fun CameraGridBoard(
   val playerRegistry = remember { TilePlayerRegistry<ExoPlayer> { it.release() } }
   val frozenFrames = remember { mutableStateMapOf<Long, Bitmap>() }
   val recencyIds = remember { mutableStateListOf<Long>() }
-  val rotateEnabled = settings.gridRotateIntervalSec > 0 && slotsPerPage > 2
+  val rotateIntervalSec =
+    effectiveRotationIntervalSec(settings.gridRotateIntervalSec, settings.connectTimeoutSec)
+  val rotateEnabled = rotateIntervalSec > 0 && slotsPerPage > 2
   var rotateCycle by remember { mutableIntStateOf(0) }
-  LaunchedEffect(rotateEnabled, settings.gridRotateIntervalSec) {
+  LaunchedEffect(rotateEnabled, rotateIntervalSec) {
     if (!rotateEnabled) {
       rotateCycle = 0
       return@LaunchedEffect
     }
     while (true) {
-      delay(settings.gridRotateIntervalSec * 1_000L)
+      delay(rotateIntervalSec * 1_000L)
       rotateCycle++
     }
   }
