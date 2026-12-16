@@ -106,6 +106,20 @@ fun CameraGridBoard(
       )
     }
 
+  // Warm pool: players that were live on this page and are still visible stay paused
+  // (not released) so rotation back to LIVE resumes instantly without an RTSP reconnect.
+  // Memory pressure drains the pool; frozen tiles then show their last snapshot.
+  val everLiveIds = remember { mutableStateListOf<Long>() }
+  LaunchedEffect(gridLiveIds) {
+    gridLiveIds.forEach { id -> if (id !in everLiveIds) everLiveIds.add(id) }
+  }
+  val warmIds =
+    if (memoryPressure || fullscreenCamera != null) {
+      emptySet()
+    } else {
+      warmIdsFor(everLiveIds, gridLiveIds, visibleIds.toSet())
+    }
+
   LaunchedEffect(focusForBudget) {
     val id = focusForBudget
     if (id != null && recencyIds.firstOrNull() != id) {
@@ -116,11 +130,20 @@ fun CameraGridBoard(
   LaunchedEffect(visibleIds) {
     visibleIds.forEach { id -> if (id !in recencyIds) recencyIds.add(id) }
   }
-  LaunchedEffect(gridLiveIds) {
-    playerRegistry.retainOnly(gridLiveIds)
+  LaunchedEffect(gridLiveIds, warmIds) {
+    playerRegistry.retainOnly(gridLiveIds + warmIds)
   }
   DisposableEffect(playerRegistry) {
     onDispose { playerRegistry.releaseAll() }
+  }
+
+  val decodeModeFor: (Long) -> TileDecodeMode = { id ->
+    when {
+      fullscreenCamera != null -> TileDecodeMode.LIVE
+      id in gridLiveIds -> TileDecodeMode.LIVE
+      id in warmIds -> TileDecodeMode.WARM
+      else -> TileDecodeMode.FROZEN
+    }
   }
 
   if (fullscreenCamera != null) {
@@ -209,7 +232,7 @@ fun CameraGridBoard(
         topRowUpFocusRequester = topRowUpFocusRequester,
         restoreTargetIndex = restoreTargetIndex,
         restoreFocusRequester = restoreFocusRequester,
-        liveIds = gridLiveIds,
+        decodeModeFor = decodeModeFor,
         playerRegistry = playerRegistry,
         frozenFrames = frozenFrames,
         onCameraClick = onCameraClick,
@@ -258,7 +281,7 @@ fun CameraGridBoard(
                 settings = settings,
                 compactMode = isCompactTile,
                 connectDelayMs = slotConnectDelayMs(slotIdx),
-                liveIds = gridLiveIds,
+                decodeMode = cam?.let { decodeModeFor(it.id) } ?: TileDecodeMode.FROZEN,
                 playerRegistry = playerRegistry,
                 frozenFrames = frozenFrames,
                 onCameraClick = onCameraClick,
@@ -285,7 +308,7 @@ private fun OnePlusFiveGrid(
   topRowUpFocusRequester: FocusRequester?,
   restoreTargetIndex: Int,
   restoreFocusRequester: FocusRequester,
-  liveIds: Set<Long>,
+  decodeModeFor: (Long) -> TileDecodeMode,
   playerRegistry: TilePlayerRegistry<ExoPlayer>,
   frozenFrames: MutableMap<Long, Bitmap>,
   onCameraClick: (CameraEntity) -> Unit,
@@ -317,7 +340,7 @@ private fun OnePlusFiveGrid(
           settings = settings,
           compactMode = false,
           connectDelayMs = gridConnectDelayMs(startIndex),
-          liveIds = liveIds,
+          decodeMode = slots.getOrNull(0)?.let { decodeModeFor(it.id) } ?: TileDecodeMode.FROZEN,
           playerRegistry = playerRegistry,
           frozenFrames = frozenFrames,
           onCameraClick = onCameraClick,
@@ -337,7 +360,7 @@ private fun OnePlusFiveGrid(
               settings = settings,
               compactMode = true,
           connectDelayMs = gridConnectDelayMs(startIndex + i),
-          liveIds = liveIds,
+          decodeMode = slots.getOrNull(i)?.let { decodeModeFor(it.id) } ?: TileDecodeMode.FROZEN,
           playerRegistry = playerRegistry,
           frozenFrames = frozenFrames,
           onCameraClick = onCameraClick,
@@ -360,7 +383,7 @@ private fun OnePlusFiveGrid(
             settings = settings,
             compactMode = true,
             connectDelayMs = gridConnectDelayMs(startIndex + i),
-            liveIds = liveIds,
+            decodeMode = slots.getOrNull(i)?.let { decodeModeFor(it.id) } ?: TileDecodeMode.FROZEN,
             playerRegistry = playerRegistry,
             frozenFrames = frozenFrames,
             onCameraClick = onCameraClick,
@@ -381,7 +404,7 @@ private fun OnePlusFiveGrid(
         settings = settings,
         compactMode = false,
         connectDelayMs = gridConnectDelayMs(startIndex),
-        liveIds = liveIds,
+        decodeMode = slots.getOrNull(0)?.let { decodeModeFor(it.id) } ?: TileDecodeMode.FROZEN,
         playerRegistry = playerRegistry,
         frozenFrames = frozenFrames,
         onCameraClick = onCameraClick,
@@ -401,7 +424,7 @@ private fun OnePlusFiveGrid(
             settings = settings,
             compactMode = true,
             connectDelayMs = gridConnectDelayMs(startIndex + i),
-            liveIds = liveIds,
+            decodeMode = slots.getOrNull(i)?.let { decodeModeFor(it.id) } ?: TileDecodeMode.FROZEN,
             playerRegistry = playerRegistry,
             frozenFrames = frozenFrames,
             onCameraClick = onCameraClick,
@@ -423,7 +446,7 @@ private fun OnePlusFiveGrid(
             settings = settings,
             compactMode = true,
             connectDelayMs = gridConnectDelayMs(startIndex + i),
-            liveIds = liveIds,
+            decodeMode = slots.getOrNull(i)?.let { decodeModeFor(it.id) } ?: TileDecodeMode.FROZEN,
             playerRegistry = playerRegistry,
             frozenFrames = frozenFrames,
             onCameraClick = onCameraClick,
@@ -445,7 +468,7 @@ private fun GridSlotContent(
   settings: MonitorSettings,
   compactMode: Boolean,
   connectDelayMs: Long = 0L,
-  liveIds: Set<Long>,
+  decodeMode: TileDecodeMode = TileDecodeMode.LIVE,
   playerRegistry: TilePlayerRegistry<ExoPlayer>,
   frozenFrames: MutableMap<Long, Bitmap>,
   onCameraClick: (CameraEntity) -> Unit,
@@ -481,7 +504,7 @@ private fun GridSlotContent(
       preferSoftwareDecoding = settings.preferSoftwareDecodingInGrid && settings.gridMode != GridLayoutMode.ONE,
       useSurfaceView = settings.gridUseSurfaceView,
       connectDelayMs = connectDelayMs,
-      liveDecode = camera.id in liveIds,
+      decodeMode = decodeMode,
       connectTimeoutMs = settings.connectTimeoutSec * 1_000L,
       playerRegistry = playerRegistry,
       frozenFrame = frozenFrames[camera.id],

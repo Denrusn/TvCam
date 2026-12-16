@@ -108,7 +108,7 @@ fun RtspStreamTile(
   preferSoftwareDecoding: Boolean = false,
   useSurfaceView: Boolean = false,
   connectDelayMs: Long = 0L,
-  liveDecode: Boolean = true,
+  decodeMode: TileDecodeMode = TileDecodeMode.LIVE,
   connectTimeoutMs: Long = 10_000L,
   playerRegistry: TilePlayerRegistry<ExoPlayer>? = null,
   frozenFrame: Bitmap? = null,
@@ -147,13 +147,16 @@ fun RtspStreamTile(
   var isTileFocused by remember { mutableStateOf(false) }
   val playerViewRef = remember(camera.id, streamUrl, camera.useTcp, preferSoftwareDecoding) { PlayerViewRef() }
   val canCaptureBitmap = !useSurfaceView
+  val shouldStream = decodeMode == TileDecodeMode.LIVE
+  val shouldPause = decodeMode == TileDecodeMode.WARM
 
   val player =
-    if (!liveDecode) {
+    val handle =
+      if (decodeMode == TileDecodeMode.FROZEN) {
       // Frozen tile: no decoder is held; the last captured frame is shown instead.
       null
     } else {
-      remember(camera.id, streamUrl, camera.useTcp, preferSoftwareDecoding, playerRegistry) {
+        remember(camera.id, streamUrl, camera.useTcp, preferSoftwareDecoding, playerRegistry) {
         val loadControl =
         DefaultLoadControl.Builder()
           .setBufferDurationsMs(
@@ -186,21 +189,21 @@ fun RtspStreamTile(
           .setLoadControl(loadControl)
           .build()
           .apply {
-            playWhenReady = true
+            playWhenReady = shouldStream
             volume = if (isAudioEnabled) 1f else 0f
           }
       }
-      if (playerRegistry != null) {
+          if (playerRegistry != null) {
         // Registry keeps the player across grid re-layouts so switching 4↔9↔16
         // doesn't tear down and reconnect streams that stay in the live budget.
-        playerRegistry.obtain(camera.id, "$streamUrl|${camera.useTcp}|$preferSoftwareDecoding") {
-          factory()
-        }
+            playerRegistry.obtain(camera.id, "$streamUrl|${camera.useTcp}|$preferSoftwareDecoding") {
+              factory()
+            }
       } else {
-        factory()
+            TilePlayerHandle(factory(), freshlyCreated = true)
       }
     }
-  }
+    handle?.player
 
   LaunchedEffect(player, isAudioEnabled) {
     if (player == null) return@LaunchedEffect
@@ -213,8 +216,15 @@ fun RtspStreamTile(
         .build()
   }
 
-  LaunchedEffect(player, streamUrl, camera.useTcp, retryNonce) {
+  // Pause/resume when moving between LIVE/WARM without reconnecting
+  LaunchedEffect(player, decodeMode) {
     if (player == null) return@LaunchedEffect
+    player.playWhenReady = decodeMode == TileDecodeMode.LIVE
+  }
+
+  LaunchedEffect(player, streamUrl, camera.useTcp, retryNonce) {
+    // Only connect when shouldStream is true; WARM/FROZEN skip connection entirely
+    if (player == null || !shouldStream) return@LaunchedEffect
     status = StreamStatus.CONNECTING
     // Keep the error card up during retries so failing tiles don't flash
     // between error and "connecting" states; only a fresh connect clears it.
@@ -275,18 +285,19 @@ fun RtspStreamTile(
       }
     }
   }
+  // Only snapshot while LIVE; WARM shows paused frame, FROZEN uses stored snapshot.
   LaunchedEffect(player) {
-    if (player != null) {
+    if (player != null && decodeMode == TileDecodeMode.LIVE) {
       while (true) {
-        delay(3_000L)
+        delay(10_000L) // Reduced from 3s to 10s to reduce main-thread jank
         captureSnapshot()
       }
     }
   }
-  // Grab one last frame before this tile leaves the live set (rotation/budget eviction)
+  // Grab one last frame before this tile leaves LIVE (rotation/budget eviction)
   // so the frozen tile shows its most recent picture instead of going black.
-  LaunchedEffect(liveDecode) {
-    if (!liveDecode) captureSnapshot()
+  LaunchedEffect(decodeMode) {
+    if (decodeMode != TileDecodeMode.LIVE) captureSnapshot()
   }
 
   DisposableEffect(player) {
@@ -365,7 +376,7 @@ fun RtspStreamTile(
       object : StreamFrameSource {
       override val sourceId: String = sourceId
       override val isForeground: Boolean = true
-      override val canCaptureBitmap: Boolean = canCaptureBitmap
+      override val canCaptureBitmap: Boolean = canCaptureBitmap && decodeMode == TileDecodeMode.LIVE
 
         override fun captureBitmap(maxWidth: Int): Bitmap? {
           val pv = playerViewRef.view ?: return null
@@ -426,60 +437,99 @@ fun RtspStreamTile(
     modifier = modifier.testTag("camera_tile_${camera.id}"),
   ) { focused ->
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-      if (player == null) {
-        // Frozen tile (decode budget): last captured frame + badge, no decoder held.
-        val frozen: Bitmap? = frozenFrame
-        if (frozen != null && !frozen.isRecycled) {
-          Image(
-            bitmap = frozen.asImageBitmap(),
-            contentDescription = null,
-            contentScale = ContentScale.Fit,
-            modifier = Modifier.fillMaxSize(),
-          )
-          Text(
-            text = "定格",
-            fontSize = 10.sp,
-            color = Color.White,
-            modifier =
-              Modifier.align(Alignment.BottomStart)
-                .padding(6.dp)
-                .background(Color.Black.copy(alpha = 0.62f), RoundedCornerShape(6.dp))
-                .padding(horizontal = 6.dp, vertical = 2.dp),
-          )
-        } else {
-          // Never decoded yet (rotation hasn't reached this tile): explicit queued
-          // placeholder instead of a misleading black screen.
-          if (!compactMode) {
-            Column(
-              modifier = Modifier.align(Alignment.Center),
-              horizontalAlignment = Alignment.CenterHorizontally,
-              verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-              Icon(
-                imageVector = Icons.Filled.VideocamOff,
-                contentDescription = null,
-                tint = Color(0xFF94A3B8),
-                modifier = Modifier.size(22.dp),
-              )
-              Text(
-                text = "排队中…",
-                fontSize = 11.sp,
-                color = Color(0xFFCBD5E1),
-              )
-            }
-          } else {
+      when {
+        decodeMode == TileDecodeMode.FROZEN -> {
+          // Frozen tile (decode budget): last captured frame + badge, no decoder held.
+          val frozen: Bitmap? = frozenFrame
+          if (frozen != null && !frozen.isRecycled) {
+            Image(
+              bitmap = frozen.asImageBitmap(),
+              contentDescription = null,
+              contentScale = ContentScale.Fit,
+              modifier = Modifier.fillMaxSize(),
+            )
             Text(
-              text = "排队中",
-              fontSize = 9.sp,
-              color = Color(0xFFCBD5E1),
+              text = "定格",
+              fontSize = 10.sp,
+              color = Color.White,
               modifier =
-                Modifier.align(Alignment.Center)
+                Modifier.align(Alignment.BottomStart)
+                  .padding(6.dp)
                   .background(Color.Black.copy(alpha = 0.62f), RoundedCornerShape(6.dp))
                   .padding(horizontal = 6.dp, vertical = 2.dp),
             )
+          } else {
+            // Never decoded yet (rotation hasn't reached this tile): explicit queued
+            // placeholder instead of a misleading black screen.
+            if (!compactMode) {
+              Column(
+                modifier = Modifier.align(Alignment.Center),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.VideocamOff,
+                  contentDescription = null,
+                  tint = Color(0xFF94A3B8),
+                  modifier = Modifier.size(22.dp),
+                )
+                Text(
+                  text = "排队中…",
+                  fontSize = 11.sp,
+                  color = Color(0xFFCBD5E1),
+                )
+              }
+            } else {
+              Text(
+                text = "排队中",
+                fontSize = 9.sp,
+                color = Color(0xFFCBD5E1),
+                modifier =
+                  Modifier.align(Alignment.Center)
+                    .background(Color.Black.copy(alpha = 0.62f), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+              )
+            }
           }
         }
-      } else {
+        decodeMode == TileDecodeMode.WARM -> {
+          // WARM: player is paused, show the paused frame from PlayerView
+          // Re-create the PlayerView when the render surface type flips so the
+          // TextureView / SurfaceView A/B setting takes effect live on the TV.
+          key(useSurfaceView) {
+            AndroidView(
+              factory = { ctx ->
+                val view =
+                  (LayoutInflater.from(ctx)
+                    .inflate(
+                      if (useSurfaceView) R.layout.rtsp_player_view_surface else R.layout.rtsp_player_view,
+                      null,
+                      false,
+                    ) as PlayerView)
+                view.player = player
+                // Prevent AndroidView / PlayerView from stealing D-pad focus on Android TV
+                view.isFocusable = false
+                view.isFocusableInTouchMode = false
+                view.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                view.resizeMode =
+                  if (scaleMode == ScaleMode.FILL) AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                  else AspectRatioFrameLayout.RESIZE_MODE_FIT
+                playerViewRef.view = view
+                view
+              },
+              update = { view ->
+                playerViewRef.view = view
+                if (view.player !== player) view.player = player
+                view.resizeMode =
+                  if (scaleMode == ScaleMode.FILL) AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                  else AspectRatioFrameLayout.RESIZE_MODE_FIT
+              },
+              modifier = Modifier.fillMaxSize(),
+            )
+          }
+        }
+        else -> {
+          // LIVE: normal playback
         // Re-create the PlayerView when the render surface type flips so the
         // TextureView / SurfaceView A/B setting takes effect live on the TV.
         key(useSurfaceView) {

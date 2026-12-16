@@ -3,6 +3,7 @@ package com.example
 import com.example.ui.player.TilePlayerRegistry
 import com.example.ui.player.liveBudgetIds
 import com.example.ui.player.rotatingLiveIds
+import com.example.ui.player.warmIdsFor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -75,13 +76,15 @@ class GridLiveBudgetTest {
   }
 
   @Test
-  fun `registry reuses same player for matching key`() {
+  fun `registry reuses same player for matching key and reports creation once`() {
     val released = mutableListOf<String>()
     val registry = TilePlayerRegistry<String> { released.add(it) }
-    val p1 = registry.obtain(1L, "keyA") { "player-1" }
-    val p2 = registry.obtain(1L, "keyA") { "player-2" }
-    assertSame(p1, p2)
-    assertEquals("player-1", p2)
+    val h1 = registry.obtain(1L, "keyA") { "player-1" }
+    val h2 = registry.obtain(1L, "keyA") { "player-2" }
+    assertTrue("first obtain must report freshlyCreated", h1.freshlyCreated)
+    assertTrue("reused player must not report freshlyCreated", !h2.freshlyCreated)
+    assertSame(h1.player, h2.player)
+    assertEquals("player-1", h2.player)
     assertTrue(released.isEmpty())
   }
 
@@ -90,8 +93,9 @@ class GridLiveBudgetTest {
     val released = mutableListOf<String>()
     val registry = TilePlayerRegistry<String> { released.add(it) }
     registry.obtain(1L, "keyA") { "player-old" }
-    val p2 = registry.obtain(1L, "keyB") { "player-new" }
-    assertEquals("player-new", p2)
+    val h2 = registry.obtain(1L, "keyB") { "player-new" }
+    assertEquals("player-new", h2.player)
+    assertTrue(h2.freshlyCreated)
     assertEquals(listOf("player-old"), released)
   }
 
@@ -105,7 +109,7 @@ class GridLiveBudgetTest {
     registry.retainOnly(setOf(2L))
     assertEquals(listOf("p1", "p3"), released.sorted())
     // retained player is still reusable without recreation
-    assertSame("p2", registry.obtain(2L, "b") { "SHOULD-NOT-CREATE" })
+    assertSame("p2", registry.obtain(2L, "b") { "SHOULD-NOT-CREATE" }.player)
   }
 
   @Test
@@ -116,7 +120,29 @@ class GridLiveBudgetTest {
     registry.obtain(2L, "b") { "p2" }
     registry.releaseAll()
     assertEquals(listOf("p1", "p2"), released.sorted())
-    assertEquals("fresh", registry.obtain(1L, "a") { "fresh" })
+    assertEquals("fresh", registry.obtain(1L, "a") { "fresh" }.player)
+  }
+
+  @Test
+  fun `warmIdsFor keeps ever-live visible cameras that are not live`() {
+    val everLive = listOf(1L, 2L, 3L, 4L)
+    val live = setOf(2L)
+    val visible = setOf(1L, 2L, 3L)
+    assertEquals(setOf(1L, 3L), warmIdsFor(everLive, live, visible))
+  }
+
+  @Test
+  fun `warmIdsFor drops cameras that left the page or were never live`() {
+    val everLive = listOf(1L, 2L, 5L)
+    val live = setOf(1L)
+    val visible = setOf(1L, 2L, 3L, 4L)
+    assertEquals(emptySet<Long>(), warmIdsFor(everLive, live, visible))
+  }
+
+  @Test
+  fun `warmIdsFor stays empty when everything is live`() {
+    val everLive = listOf(1L, 2L)
+    assertEquals(emptySet<Long>(), warmIdsFor(everLive, setOf(1L, 2L), setOf(1L, 2L)))
   }
 
   private val sixteen = (1L..16L).toList()

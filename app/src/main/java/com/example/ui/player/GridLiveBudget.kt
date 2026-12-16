@@ -76,6 +76,12 @@ fun rotatingLiveIds(
  * Release happens through [retainOnly] (budget eviction), [releaseAll] (board teardown)
  * or a key change inside [obtain].
  */
+/** Result of [TilePlayerRegistry.obtain]: the player plus whether it was just created. */
+class TilePlayerHandle<T : Any>(
+  val player: T,
+  val freshlyCreated: Boolean,
+)
+
 class TilePlayerRegistry<T : Any>(
   private val releasePlayer: (T) -> Unit,
 ) {
@@ -83,16 +89,18 @@ class TilePlayerRegistry<T : Any>(
 
   private val entries = HashMap<Long, Entry<T>>()
 
-  fun obtain(cameraId: Long, key: String, factory: () -> T): T {
+  fun obtain(cameraId: Long, key: String, factory: () -> T): TilePlayerHandle<T> {
     val existing = entries[cameraId]
-    if (existing != null && existing.key == key) return existing.player
+    if (existing != null && existing.key == key) {
+      return TilePlayerHandle(existing.player, freshlyCreated = false)
+    }
     if (existing != null) {
       releasePlayer(existing.player)
       entries.remove(cameraId)
     }
     val created = factory()
     entries[cameraId] = Entry(created, key)
-    return created
+    return TilePlayerHandle(created, freshlyCreated = true)
   }
 
   fun retainOnly(keepIds: Set<Long>) {
