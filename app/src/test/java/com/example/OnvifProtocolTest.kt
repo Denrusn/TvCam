@@ -3,6 +3,7 @@ package com.example
 import com.example.onvif.OnvifDeviceService
 import com.example.onvif.OnvifDiscoveryClient
 import com.example.onvif.OnvifProfile
+import com.example.onvif.OnvifProbeResult
 import com.example.onvif.OnvifSoapClient
 import com.example.onvif.OnvifStreamProfile
 import com.example.onvif.OnvifXmlParser
@@ -268,6 +269,56 @@ class OnvifProtocolTest {
     assertTrue(probe1.contains("dn:NetworkVideoTransmitter"))
     assertTrue(probe2.contains("uuid-2"))
     assertFalse(probe2.contains("dn:NetworkVideoTransmitter"))
+  }
+
+  @Test
+  fun `buildGetSnapshotUriBody and parseSnapshotUri handle trt namespace`() {
+    val body = OnvifSoapClient.buildGetSnapshotUriBody("Profile_1")
+    assertTrue(body.contains("<trt:GetSnapshotUri>"))
+    assertTrue(body.contains("<trt:ProfileToken>Profile_1</trt:ProfileToken>"))
+
+    val response =
+      """
+      <s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"
+                  xmlns:trt="http://www.onvif.org/ver10/media/wsdl"
+                  xmlns:tt="http://www.onvif.org/ver10/schema">
+        <s:Body>
+          <trt:GetSnapshotUriResponse>
+            <trt:MediaUri>
+              <tt:Uri>http://192.168.1.64/onvif-http/snapshot?Profile_1</tt:Uri>
+            </trt:MediaUri>
+          </trt:GetSnapshotUriResponse>
+        </s:Body>
+      </s:Envelope>
+      """.trimIndent()
+
+    val uri = OnvifSoapClient.parseSnapshotUri(response)
+    assertEquals("http://192.168.1.64/onvif-http/snapshot?Profile_1", uri)
+  }
+
+  @Test
+  fun `parseSnapshotUri returns null when Uri element missing`() {
+    val response =
+      """
+      <s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope">
+        <s:Body>
+          <trt:GetSnapshotUriResponse xmlns:trt="http://www.onvif.org/ver10/media/wsdl">
+            <trt:MediaUri/>
+          </trt:GetSnapshotUriResponse>
+        </s:Body>
+      </s:Envelope>
+      """.trimIndent()
+    assertNull(OnvifSoapClient.parseSnapshotUri(response))
+  }
+
+  @Test
+  fun `rewriteXAddrHost rewrites 127.0.0.1 snapshot URI to media XAddr host`() {
+    val snapshotUri = "http://127.0.0.1/onvif-http/snapshot?Profile_1"
+    val mediaXAddr = "http://192.168.1.100:80/onvif/media"
+    assertEquals(
+      "http://192.168.1.100/onvif-http/snapshot?Profile_1",
+      OnvifSoapClient.rewriteXAddrHost(snapshotUri, mediaXAddr),
+    )
   }
 
   @Test

@@ -279,4 +279,33 @@ object OnvifSoapClient {
   }
 
   private fun escapeQuoted(value: String): String = value.replace("\\", "\\\\").replace("\"", "\\\"")
+
+  /**
+   * Builds GetSnapshotUri SOAP body for the given profile token.
+   * Namespace: http://www.onvif.org/ver10/media/wsdl
+   */
+  fun buildGetSnapshotUriBody(profileToken: String): String =
+    """<?xml version="1.0" encoding="utf-8"?>
+<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"
+            xmlns:trt="http://www.onvif.org/ver10/media/wsdl">
+  <s:Body>
+    <trt:GetSnapshotUri>
+      <trt:ProfileToken>$profileToken</trt:ProfileToken>
+    </trt:GetSnapshotUri>
+  </s:Body>
+</s:Envelope>""".trimIndent()
+
+  /**
+   * Parses GetSnapshotUri response and extracts the URI.
+   * Expected path: trt:GetSnapshotUriResponse/trt:MediaUri/tt:Uri
+   */
+  fun parseSnapshotUri(responseXml: String): String? {
+    val parsed = runCatching { OnvifXmlParser.parseXml(responseXml) }.getOrNull() ?: return null
+    // Namespace-agnostic search for Uri element
+    val uriText = parsed.descendants
+      .firstOrNull { it.name.localName == "Uri" }
+      ?.text
+      ?.trim()
+    return uriText?.takeIf { it.isNotBlank() }
+  }
 }

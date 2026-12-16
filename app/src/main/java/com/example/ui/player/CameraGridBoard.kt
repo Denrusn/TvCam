@@ -33,6 +33,7 @@ import com.example.data.local.CameraEntity
 import com.example.data.preferences.MonitorSettings
 import com.example.model.AudioMode
 import com.example.model.GridLayoutMode
+import com.example.onvif.OnvifDeviceService
 import com.example.ui.player.adaptiveBudget
 import kotlinx.coroutines.delay
 
@@ -129,6 +130,29 @@ fun CameraGridBoard(
     } else {
       warmIdsFor(everLiveIds, gridLiveIds, visibleIds.toSet())
     }
+
+  // ONVIF snapshot refresh for frozen tiles that have ONVIF capability.
+  // Refreshes every 10s per tile with 300ms stagger to avoid request storms.
+  val frozenOnvifIds = visibleIds.filter { id ->
+    (id !in gridLiveIds && id !in warmIds) && cameras.firstOrNull { it.id == id }?.isOnvif == true
+  }
+  LaunchedEffect(frozenOnvifIds, memoryPressure) {
+    if (memoryPressure || frozenOnvifIds.isEmpty()) return@LaunchedEffect
+    val camById = cameras.associateBy { it.id }
+    while (true) {
+      for ((index, id) in frozenOnvifIds.withIndex()) {
+        val cam = camById[id] ?: continue
+        val bitmap = OnvifDeviceService.fetchSnapshot(cam, timeoutMs = 5_000)
+        bitmap?.let { bmp ->
+          frozenFrames[id]?.recycle()
+          frozenFrames[id] = bmp
+        }
+        // Stagger 300ms between cameras to avoid overwhelming the network/cameras
+        if (index < frozenOnvifIds.lastIndex) delay(300)
+      }
+      delay(10_000) // Refresh every 10s
+    }
+  }
 
   LaunchedEffect(focusForBudget) {
     val id = focusForBudget
