@@ -59,3 +59,19 @@ fun reconnectBackoffMs(baseDelaySec: Int, attempts: Int): Long {
  */
 fun gridTileAudioEnabled(mode: AudioMode, isFocused: Boolean): Boolean =
   mode != AudioMode.MUTE_ALL && isFocused
+
+/**
+ * Reduces the decode budget when decoder initialization repeatedly fails (starvation).
+ * - 0 events: keep configured budget
+ * - 1 event: cap at 4 (HW decoder safe limit) or configured if lower
+ * - >=2 events: force budget to 2 (last resort)
+ * - configured == 0 (unlimited) treated as 4 for degradation purposes.
+ */
+fun adaptiveBudget(configuredBudget: Int, decoderStarveEvents: Int): Int {
+  if (decoderStarveEvents <= 0) return configuredBudget
+  val safeCap = if (configuredBudget == 0) 4 else configuredBudget.coerceAtMost(4)
+  return when {
+    decoderStarveEvents == 1 -> safeCap
+    else -> 2.coerceAtMost(configuredBudget)
+  }
+}

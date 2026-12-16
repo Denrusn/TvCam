@@ -113,6 +113,7 @@ fun RtspStreamTile(
   playerRegistry: TilePlayerRegistry<ExoPlayer>? = null,
   frozenFrame: Bitmap? = null,
   onFrameCaptured: ((Bitmap) -> Unit)? = null,
+  onDecoderStarved: (() -> Unit)? = null,
 ) {
   val context = LocalContext.current
   val lifecycleOwner = LocalLifecycleOwner.current
@@ -337,6 +338,11 @@ fun RtspStreamTile(
           errorAttempts++
           status = StreamStatus.ERROR
           errorText = playbackErrorLabel(error.errorCode)
+          // Notify parent if this is a decoder initialization failure (starvation)
+          if (error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
+              error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES) {
+            onDecoderStarved?.invoke()
+          }
         }
       }
     val analyticsListener =

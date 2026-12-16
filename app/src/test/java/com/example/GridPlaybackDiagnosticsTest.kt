@@ -3,6 +3,7 @@ package com.example
 import androidx.media3.common.PlaybackException
 import com.example.data.preferences.MonitorSettings
 import com.example.model.AudioMode
+import com.example.ui.player.adaptiveBudget
 import com.example.ui.player.effectiveRotationIntervalSec
 import com.example.ui.player.gridTileAudioEnabled
 import com.example.ui.player.playbackErrorLabel
@@ -89,5 +90,16 @@ class GridPlaybackDiagnosticsTest {
       gridTileAudioEnabled(AudioMode.ALL_UNMUTED, isFocused = false),
     )
     assertTrue(gridTileAudioEnabled(AudioMode.ALL_UNMUTED, isFocused = true))
+  }
+
+  @Test
+  fun `adaptive budget degrades on decoder starvation`() {
+    assertEquals(6, adaptiveBudget(6, 0))
+    assertEquals(4, adaptiveBudget(6, 1))
+    assertEquals(4, adaptiveBudget(8, 1))
+    assertEquals(2, adaptiveBudget(6, 2))
+    assertEquals(2, adaptiveBudget(0, 2))
+    assertEquals(4, adaptiveBudget(0, 1))
+    assertEquals(0, adaptiveBudget(0, 0))
   }
 }

@@ -33,6 +33,7 @@ import com.example.data.local.CameraEntity
 import com.example.data.preferences.MonitorSettings
 import com.example.model.AudioMode
 import com.example.model.GridLayoutMode
+import com.example.ui.player.adaptiveBudget
 import kotlinx.coroutines.delay
 
 @Composable
@@ -70,6 +71,12 @@ fun CameraGridBoard(
     effectiveRotationIntervalSec(settings.gridRotateIntervalSec, settings.connectTimeoutSec)
   val rotateEnabled = rotateIntervalSec > 0 && slotsPerPage > 2
   var rotateCycle by remember { mutableIntStateOf(0) }
+  val decoderStarveCount = remember { mutableIntStateOf(0) }
+
+  // Reset starvation counter when grid layout changes (new slot capacity / mode)
+  LaunchedEffect(mode, slotsPerPage) {
+    decoderStarveCount = 0
+  }
   LaunchedEffect(rotateEnabled, rotateIntervalSec) {
     if (!rotateEnabled) {
       rotateCycle = 0
@@ -86,6 +93,9 @@ fun CameraGridBoard(
   val visibleIds =
     if (fullscreenCamera != null) emptyList() else pageCameras.filterNotNull().map { it.id }
   val focusForBudget = activeTileCameraId ?: focusedCameraId
+  // Effective budget with adaptive degradation on decoder starvation
+  val effectiveBudget = if (memoryPressure) 1 else adaptiveBudget(settings.gridLiveBudget, decoderStarveCount)
+
   val gridLiveIds =
     if (fullscreenCamera != null) {
       emptySet()
@@ -94,7 +104,7 @@ fun CameraGridBoard(
         visibleIds = visibleIds,
         focusedId = focusForBudget,
         recencyIds = recencyIds.toList(),
-        budget = if (memoryPressure) 1 else settings.gridLiveBudget,
+        budget = effectiveBudget,
         cycleIndex = rotateCycle,
       )
     } else {
@@ -102,7 +112,7 @@ fun CameraGridBoard(
         visibleIds = visibleIds,
         focusedId = focusForBudget,
         recencyIds = recencyIds.toList(),
-        budget = if (memoryPressure) 1 else settings.gridLiveBudget,
+        budget = effectiveBudget,
       )
     }
 
@@ -194,6 +204,7 @@ fun CameraGridBoard(
       modifier = tileModifier,
       streamUrl = fullscreenCamera.fullscreenStreamUrl(autoUpgradeMain = settings.fullscreenAutoMainStream),
       connectTimeoutMs = settings.connectTimeoutSec * 1_000L,
+      onDecoderStarved = { decoderStarveCount++ },
     )
     return
   }
@@ -474,6 +485,7 @@ private fun GridSlotContent(
   onCameraClick: (CameraEntity) -> Unit,
   onCameraFocusChanged: (Long, Boolean) -> Unit,
   onEmptySlotClick: () -> Unit,
+  onDecoderStarved: (() -> Unit)? = null,
   modifier: Modifier = Modifier,
 ) {
   if (camera == null) {
@@ -511,6 +523,9 @@ private fun GridSlotContent(
       onFrameCaptured = { bmp ->
         frozenFrames[camera.id]?.recycle()
         frozenFrames[camera.id] = bmp
+      },
+      onDecoderStarved = {
+        decoderStarveCount++
       },
     )
   }
