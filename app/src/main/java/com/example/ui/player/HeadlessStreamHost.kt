@@ -42,7 +42,26 @@ import com.example.network.StreamFrameSource
 import com.example.network.StreamRuntimeInfo
 import kotlinx.coroutines.delay
 
-private const val MAX_HEADLESS_STREAMS = 6
+private const val MAX_HEADLESS_STREAMS = 3
+
+/**
+ * Pure function for selecting headless cameras based on web requests.
+ * Returns empty list under memory pressure; otherwise filters out capturable foreground
+ * sources and takes up to maxStreams.
+ */
+fun selectHeadlessCameraIds(
+  requestedIds: List<Long>,
+  hasCapturableForeground: (Long) -> Boolean,
+  maxStreams: Int = MAX_HEADLESS_STREAMS,
+  memoryPressure: Boolean = false,
+): List<Long> {
+  if (memoryPressure) return emptyList()
+  return requestedIds
+    .asSequence()
+    .filter { !hasCapturableForeground(it) }
+    .take(maxStreams)
+    .toList()
+}
 
 private class HeadlessPlayerViewRef {
   var view: PlayerView? = null
@@ -60,23 +79,22 @@ fun HeadlessStreamHost(
   preferSubStream: Boolean,
   autoReconnect: Boolean,
   reconnectDelaySec: Int,
+  memoryPressure: Boolean = false,
   modifier: Modifier = Modifier,
 ) {
   var headlessCameras by remember { mutableStateOf<List<CameraEntity>>(emptyList()) }
 
-  LaunchedEffect(enabledCameras, visibleForegroundCameraIds) {
+  LaunchedEffect(enabledCameras, visibleForegroundCameraIds, memoryPressure) {
     while (true) {
       val requestedIds = StreamFrameHub.getActiveWebRequestedIds(windowMs = 12_000L)
       val camById = enabledCameras.associateBy { it.id }
-      val next =
-        requestedIds
-          .asSequence()
-          // Spawn a headless player whenever the foreground tile can't provide
-          // pixels for web snapshots (e.g. SurfaceView grid tiles) or is not on screen.
-          .filter { id -> !StreamFrameHub.hasCapturableForegroundSource(id) }
-          .mapNotNull { id -> camById[id] }
-          .take(MAX_HEADLESS_STREAMS)
-          .toList()
+      val selectedIds = selectHeadlessCameraIds(
+        requestedIds,
+        { StreamFrameHub.hasCapturableForegroundSource(it) },
+        MAX_HEADLESS_STREAMS,
+        memoryPressure,
+      )
+      val next = selectedIds.mapNotNull { camById[it] }
       if (next != headlessCameras) {
         headlessCameras = next
       }

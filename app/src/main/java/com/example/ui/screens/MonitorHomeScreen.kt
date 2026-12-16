@@ -360,6 +360,7 @@ fun MonitorHomeScreen(
         preferSubStream = state.settings.preferSubStreamInGrid,
         autoReconnect = state.settings.autoReconnect,
         reconnectDelaySec = state.settings.reconnectDelaySec,
+        memoryPressure = state.memoryPressure,
         modifier = Modifier.align(Alignment.TopStart),
       )
 

@@ -54,7 +54,7 @@ private data class CachedFrame(
  */
 object StreamFrameHub {
 
-  private const val CACHE_TTL_MS = 70L
+  private const val CACHE_TTL_MS = 250L
   private const val HEADER_MAGIC = "TVCM"
 
   private val foregroundSources = ConcurrentHashMap<Long, RegisteredSource>()
