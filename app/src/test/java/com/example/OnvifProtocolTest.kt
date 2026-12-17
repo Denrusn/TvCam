@@ -312,7 +312,7 @@ class OnvifProtocolTest {
   }
 
   @Test
-  fun `rewriteXAddrHost rewrites 127.0.0.1 snapshot URI to media XAddr host`() {
+  fun `rewriteXAddrHost rewrites loopback snapshot URI to media XAddr host`() {
     val snapshotUri = "http://127.0.0.1/onvif-http/snapshot?Profile_1"
     val mediaXAddr = "http://192.168.1.100:80/onvif/media"
     assertEquals(
