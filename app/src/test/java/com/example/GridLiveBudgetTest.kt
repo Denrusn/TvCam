@@ -136,7 +136,8 @@ class GridLiveBudgetTest {
     val everLive = listOf(1L, 2L, 5L)
     val live = setOf(1L)
     val visible = setOf(1L, 2L, 3L, 4L)
-    assertEquals(emptySet<Long>(), warmIdsFor(everLive, live, visible))
+    // 2 was live before, still visible, not currently live -> warm; 5 left the page
+    assertEquals(setOf(2L), warmIdsFor(everLive, live, visible))
   }
 
   @Test

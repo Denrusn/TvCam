@@ -11,6 +11,6 @@ class HeadlessStreamSelectTest {
     val req = listOf(1L, 2L, 3L, 4L)
     assertEquals(listOf(1L, 2L, 3L), selectHeadlessCameraIds(req, { false }, 3, memoryPressure = false))
     assertEquals(emptyList<Long>(), selectHeadlessCameraIds(req, { false }, 3, memoryPressure = true))
-    assertEquals(listOf(2L), selectHeadlessCameraIds(req, { it == 2L }, 3, false)) // capturable foreground source skipped
+    assertEquals(listOf(1L, 3L, 4L), selectHeadlessCameraIds(req, { it == 2L }, 3, false)) // capturable foreground source skipped
   }
 }

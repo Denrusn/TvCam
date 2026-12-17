@@ -72,6 +72,6 @@ fun adaptiveBudget(configuredBudget: Int, decoderStarveEvents: Int): Int {
   val safeCap = if (configuredBudget == 0) 4 else configuredBudget.coerceAtMost(4)
   return when {
     decoderStarveEvents == 1 -> safeCap
-    else -> 2.coerceAtMost(configuredBudget)
+    else -> 2.coerceAtMost(safeCap)
   }
 }
