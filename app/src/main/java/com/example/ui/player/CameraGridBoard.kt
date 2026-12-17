@@ -142,7 +142,7 @@ fun CameraGridBoard(
     while (true) {
       for ((index, id) in frozenOnvifIds.withIndex()) {
         val cam = camById[id] ?: continue
-        val bitmap = OnvifDeviceService.fetchSnapshot(cam, timeoutMs = 5_000)
+        val bitmap = runCatching { OnvifDeviceService.fetchSnapshot(cam, timeoutMs = 5_000) }.getOrNull()
         bitmap?.let { bmp ->
           frozenFrames[id]?.recycle()
           frozenFrames[id] = bmp

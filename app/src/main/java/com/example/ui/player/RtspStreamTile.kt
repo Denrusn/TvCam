@@ -203,6 +203,7 @@ fun RtspStreamTile(
             TilePlayerHandle(factory(), freshlyCreated = true)
       }
     }
+  }
   val player = handle?.player
 
   LaunchedEffect(player, isAudioEnabled) {
