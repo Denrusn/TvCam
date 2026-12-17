@@ -569,6 +569,7 @@ fun RtspStreamTile(
           )
         }
       }
+      }
 
       // Center connecting / error state overlay. The error card stays up during
       // retries (errorText preserved) so failing tiles never flash the spinner.
