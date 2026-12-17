@@ -72,7 +72,7 @@ fun CameraGridBoard(
     effectiveRotationIntervalSec(settings.gridRotateIntervalSec, settings.connectTimeoutSec)
   val rotateEnabled = rotateIntervalSec > 0 && slotsPerPage > 2
   var rotateCycle by remember { mutableIntStateOf(0) }
-  val decoderStarveCount = remember { mutableIntStateOf(0) }
+  var decoderStarveCount by remember { mutableIntStateOf(0) }
 
   // Reset starvation counter when grid layout changes (new slot capacity / mode)
   LaunchedEffect(mode, slotsPerPage) {
@@ -322,6 +322,7 @@ fun CameraGridBoard(
                 onCameraClick = onCameraClick,
                 onCameraFocusChanged = onCameraFocusChanged,
                 onEmptySlotClick = onEmptySlotClick,
+                onDecoderStarved = { decoderStarveCount++ },
                 modifier = slotMod,
               )
             }
@@ -548,9 +549,7 @@ private fun GridSlotContent(
         frozenFrames[camera.id]?.recycle()
         frozenFrames[camera.id] = bmp
       },
-      onDecoderStarved = {
-        decoderStarveCount++
-      },
+      onDecoderStarved = onDecoderStarved,
     )
   }
 }

@@ -151,9 +151,8 @@ fun RtspStreamTile(
   val shouldStream = decodeMode == TileDecodeMode.LIVE
   val shouldPause = decodeMode == TileDecodeMode.WARM
 
-  val player =
-    val handle =
-      if (decodeMode == TileDecodeMode.FROZEN) {
+  val handle =
+    if (decodeMode == TileDecodeMode.FROZEN) {
       // Frozen tile: no decoder is held; the last captured frame is shown instead.
       null
     } else {
@@ -204,7 +203,7 @@ fun RtspStreamTile(
             TilePlayerHandle(factory(), freshlyCreated = true)
       }
     }
-    handle?.player
+  val player = handle?.player
 
   LaunchedEffect(player, isAudioEnabled) {
     if (player == null) return@LaunchedEffect

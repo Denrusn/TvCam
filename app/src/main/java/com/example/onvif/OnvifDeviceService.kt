@@ -2,6 +2,7 @@ package com.example.onvif
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import com.example.data.local.CameraEntity
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URLEncoder
@@ -323,10 +324,13 @@ object OnvifDeviceService {
     camera: CameraEntity,
     timeoutMs: Int = 5_000,
   ): Bitmap? = withContext(Dispatchers.IO) {
-    val profileToken = camera.onvifProfileToken ?: return null
-    val mediaXAddr = camera.onvifMediaXAddr ?: return null
+    val profileToken = camera.onvifProfileToken
+    val mediaXAddr = camera.onvifMediaXAddr
     val username = camera.onvifUsername
     val password = camera.onvifPassword
+    if (profileToken.isBlank() || mediaXAddr.isBlank()) {
+      return@withContext null
+    }
 
     // 1. GetSnapshotUri SOAP call (WS-UsernameToken + HTTP Digest handled by executeSoap)
     val body = OnvifSoapClient.buildGetSnapshotUriBody(profileToken)
@@ -337,9 +341,9 @@ object OnvifDeviceService {
       username = username,
       password = password,
       timeOffsetMillis = 0, // timeOffset not needed for media service
-    ).getOrNull() ?: return null
+    ).getOrNull() ?: return@withContext null
 
-    val uri = OnvifSoapClient.parseSnapshotUri(snapshotResp) ?: return null
+    val uri = OnvifSoapClient.parseSnapshotUri(snapshotResp) ?: return@withContext null
 
     // 2. Rewrite URI host if camera returned localhost/internal IP
     val rewrittenUri = OnvifSoapClient.rewriteXAddrHost(uri, mediaXAddr)
@@ -353,41 +357,42 @@ object OnvifDeviceService {
       conn.doInput = true
 
       // First attempt without auth
-      var responseCode = conn.responseCode
-      if (responseCode == HttpURLConnection.HTTP_UNAUTHORIZED) {
-        // Extract Digest challenge and retry with auth
-        val wwwAuth = conn.getHeaderField("WWW-Authenticate")
-        conn.disconnect()
-
-        if (wwwAuth != null && wwwAuth.contains("Digest", ignoreCase = true)) {
-          val challenge = OnvifSoapClient.parseDigestChallenge(wwwAuth)
-          val uriPath = java.net.URI(rewrittenUri).rawPath.ifBlank { "/" }
-          val digestAuth = OnvifSoapClient.buildHttpDigestAuthorization(
-            username = username,
-            password = password,
-            method = "GET",
-            uriPath = uriPath,
-            challenge = challenge,
-          )
-          val conn2 = java.net.URL(rewrittenUri).openConnection() as HttpURLConnection
-          try {
-            conn2.connectTimeout = timeoutMs
-            conn2.readTimeout = timeoutMs
-            conn2.doInput = true
-            conn2.setRequestProperty("Authorization", digestAuth)
-            responseCode = conn2.responseCode
-            if (responseCode == HttpURLConnection.HTTP_OK) {
-              return BitmapFactory.decodeStream(conn2.inputStream)
-            }
-          } finally {
-            conn2.disconnect()
-          }
-        }
-        return null
-      } else if (responseCode == HttpURLConnection.HTTP_OK) {
-        return BitmapFactory.decodeStream(conn.inputStream)
+      val responseCode = conn.responseCode
+      if (responseCode == HttpURLConnection.HTTP_OK) {
+        return@withContext BitmapFactory.decodeStream(conn.inputStream)
       }
-      return null
+      if (responseCode != HttpURLConnection.HTTP_UNAUTHORIZED) {
+        return@withContext null
+      }
+      // Extract Digest challenge and retry with auth
+      val wwwAuth = conn.getHeaderField("WWW-Authenticate").orEmpty()
+      if (!wwwAuth.contains("Digest", ignoreCase = true)) {
+        return@withContext null
+      }
+      val challenge = OnvifSoapClient.parseDigestChallenge(wwwAuth)
+      val uriPath = java.net.URI(rewrittenUri).rawPath.ifBlank { "/" }
+      val digestAuth = OnvifSoapClient.buildHttpDigestAuthorization(
+        username = username,
+        password = password,
+        method = "GET",
+        uriPath = uriPath,
+        challenge = challenge,
+      )
+      conn.disconnect()
+      val conn2 = java.net.URL(rewrittenUri).openConnection() as HttpURLConnection
+      try {
+        conn2.connectTimeout = timeoutMs
+        conn2.readTimeout = timeoutMs
+        conn2.doInput = true
+        conn2.setRequestProperty("Authorization", digestAuth)
+        if (conn2.responseCode == HttpURLConnection.HTTP_OK) {
+          BitmapFactory.decodeStream(conn2.inputStream)
+        } else {
+          null
+        }
+      } finally {
+        conn2.disconnect()
+      }
     } finally {
       conn.disconnect()
     }

@@ -296,16 +296,9 @@ object OnvifSoapClient {
 </s:Envelope>""".trimIndent()
 
   /**
-   * Parses GetSnapshotUri response and extracts the URI.
-   * Expected path: trt:GetSnapshotUriResponse/trt:MediaUri/tt:Uri
+   * Parses GetSnapshotUri response and extracts the snapshot URI.
+   * Response shape `trt:GetSnapshotUriResponse/trt:MediaUri/tt:Uri` matches the
+   * GetStreamUri shape, so the same parser applies.
    */
-  fun parseSnapshotUri(responseXml: String): String? {
-    val parsed = runCatching { OnvifXmlParser.parseXml(responseXml) }.getOrNull() ?: return null
-    // Namespace-agnostic search for Uri element
-    val uriText = parsed.descendants
-      .firstOrNull { it.name.localName == "Uri" }
-      ?.text
-      ?.trim()
-    return uriText?.takeIf { it.isNotBlank() }
-  }
+  fun parseSnapshotUri(responseXml: String): String? = OnvifXmlParser.parseStreamUri(responseXml)
 }
