@@ -2,6 +2,7 @@ package com.example.ui.player
 
 import android.graphics.Bitmap
 import android.net.Uri
+import android.util.Log
 import android.view.LayoutInflater
 import android.view.TextureView
 import android.view.ViewGroup
@@ -150,6 +151,10 @@ fun RtspStreamTile(
   val canCaptureBitmap = !useSurfaceView
   val shouldStream = decodeMode == TileDecodeMode.LIVE
   val shouldPause = decodeMode == TileDecodeMode.WARM
+  // Live mirror of decodeMode for closures (e.g. the lifecycle observer) that outlive a
+  // mode change, so they always act on the current mode instead of a stale capture.
+  val decodeModeRef = remember { mutableStateOf(decodeMode) }
+  LaunchedEffect(decodeMode) { decodeModeRef.value = decodeMode }
 
   val handle =
     if (decodeMode == TileDecodeMode.FROZEN) {
@@ -272,6 +277,16 @@ fun RtspStreamTile(
     }
   }
 
+  // When a tile rotates back to LIVE while still in ERROR (its auto-reconnect retry was
+  // skipped while the tile sat in WARM/FROZEN), re-arm the connection once so it self-heals
+  // instead of staying stuck on the error card for the rest of the session. Keyed on
+  // decodeMode only, so it fires at most once per rotation into LIVE and never loops.
+  LaunchedEffect(decodeMode) {
+    if (player != null && decodeMode == TileDecodeMode.LIVE && status == StreamStatus.ERROR) {
+      retryNonce++
+    }
+  }
+
   // Snapshot the live frame periodically (and on first ready) so a tile that is
   // later frozen by the decode budget still shows its most recent picture.
   val captureSnapshot: () -> Unit = {
@@ -338,6 +353,11 @@ fun RtspStreamTile(
           errorAttempts++
           status = StreamStatus.ERROR
           errorText = playbackErrorLabel(error.errorCode)
+          Log.w(
+            "TvCamGrid",
+            "RTSP tile camera=${camera.id} name=${camera.name} slot=$slotNumber " +
+              "code=${error.errorCode} decodeMode=$decodeMode msg=${error.message}",
+          )
           // Notify parent if this is a decoder initialization failure (starvation)
           if (error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
               error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES) {
@@ -365,8 +385,11 @@ fun RtspStreamTile(
 
     val lifecycleObserver = LifecycleEventObserver { _, event ->
       when (event) {
+        // Only LIVE tiles resume when the app returns to the foreground. WARM tiles must stay
+        // paused, otherwise every app resume silently turns the warm pool into up to 16
+        // simultaneous decoders (decoder starvation) and nothing ever re-pauses them.
         Lifecycle.Event.ON_START -> {
-          player.playWhenReady = true
+          player.playWhenReady = decodeModeRef.value == TileDecodeMode.LIVE
         }
         Lifecycle.Event.ON_STOP -> {
           player.playWhenReady = false

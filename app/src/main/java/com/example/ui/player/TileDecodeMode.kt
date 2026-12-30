@@ -25,3 +25,24 @@ fun warmIdsFor(
   liveIds: Set<Long>,
   visibleIds: Set<Long>,
 ): Set<Long> = everLiveIds.filterTo(HashSet()) { it in visibleIds && it !in liveIds }
+
+/**
+ * Like [warmIdsFor] but bounded to the [warmCap] most-recently-live cameras. [warmCap] <= 0
+ * drains the pool (every member becomes FROZEN and shows its snapshot); Int.MAX_VALUE keeps it
+ * uncapped, identical to [warmIdsFor], for the healthy state. [everLiveIds] is ordered by when
+ * each camera first went live, so the tail is the most recently live group.
+ */
+fun warmIdsCapped(
+  everLiveIds: List<Long>,
+  liveIds: Set<Long>,
+  visibleIds: Set<Long>,
+  warmCap: Int,
+): Set<Long> {
+  if (warmCap <= 0) return emptySet()
+  val candidates = everLiveIds.filter { it in visibleIds && it !in liveIds }
+  return if (warmCap >= candidates.size) {
+    candidates.toSet()
+  } else {
+    candidates.takeLast(warmCap).toSet()
+  }
+}

@@ -4,6 +4,8 @@ import com.example.ui.player.TilePlayerRegistry
 import com.example.ui.player.liveBudgetIds
 import com.example.ui.player.rotatingLiveIds
 import com.example.ui.player.warmIdsFor
+import com.example.ui.player.warmCapFor
+import com.example.ui.player.warmIdsCapped
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -200,5 +202,53 @@ class GridLiveBudgetTest {
     val live = rotatingLiveIds(sixteen, 99L, emptyList(), budget = 6, cycleIndex = 0)
     assertTrue(99L !in live)
     assertEquals(setOf(1L, 2L, 3L, 4L, 5L, 6L), live)
+  }
+
+  @Test
+  fun `warmIdsCapped drains the pool when cap is zero`() {
+    assertEquals(
+      emptySet<Long>(),
+      warmIdsCapped(listOf(1L, 2L, 3L), setOf(1L), setOf(1L, 2L, 3L), warmCap = 0),
+    )
+  }
+
+  @Test
+  fun `warmIdsCapped stays uncapped when cap exceeds candidates`() {
+    assertEquals(
+      setOf(2L, 3L),
+      warmIdsCapped(listOf(1L, 2L, 3L), setOf(1L), setOf(1L, 2L, 3L), Int.MAX_VALUE),
+    )
+  }
+
+  @Test
+  fun `warmIdsCapped keeps the most recently live cameras when capped`() {
+    // everLive order 1,2,3 with 1 currently live -> candidates [2,3]; cap 2 keeps both.
+    assertEquals(
+      setOf(2L, 3L),
+      warmIdsCapped(listOf(1L, 2L, 3L), setOf(1L), setOf(1L, 2L, 3L), warmCap = 2),
+    )
+    // cap 1 keeps only the most recently live (3).
+    assertEquals(
+      setOf(3L),
+      warmIdsCapped(listOf(1L, 2L, 3L), setOf(1L), setOf(1L, 2L, 3L), warmCap = 1),
+    )
+  }
+
+  @Test
+  fun `warmIdsCapped excludes live and off-page cameras`() {
+    // 1,3 live; 2 off-page (not visible); 4 visible but never live.
+    assertEquals(
+      setOf(4L),
+      warmIdsCapped(listOf(1L, 2L, 3L, 4L), setOf(1L, 3L), setOf(1L, 3L, 4L), warmCap = 10),
+    )
+  }
+
+  @Test
+  fun `warmCapFor drains under memory pressure or repeated starvation`() {
+    assertEquals(0, warmCapFor(decoderStarveEvents = 0, memoryPressure = true))
+    assertEquals(0, warmCapFor(decoderStarveEvents = 2, memoryPressure = false))
+    assertEquals(0, warmCapFor(decoderStarveEvents = 5, memoryPressure = false))
+    assertEquals(2, warmCapFor(decoderStarveEvents = 1, memoryPressure = false))
+    assertEquals(Int.MAX_VALUE, warmCapFor(decoderStarveEvents = 0, memoryPressure = false))
   }
 }

@@ -75,3 +75,20 @@ fun adaptiveBudget(configuredBudget: Int, decoderStarveEvents: Int): Int {
     else -> 2.coerceAtMost(safeCap)
   }
 }
+
+/**
+ * Warm-pool cap under decoder pressure. The healthy state keeps the pool uncapped so rotation
+ * resumes instantly without reconnect churn; decoder-init starvation progressively drains it so
+ * [adaptiveBudget] actually relieves decoder/session pressure instead of being undermined by
+ * players that stay held (decoders + RTSP sessions) in the warm pool.
+ * - memory pressure: drain fully (0)
+ * - >=2 starvation events: drain fully (0)
+ * - 1 starvation event: cap at 2
+ * - 0 events: uncapped (Int.MAX_VALUE)
+ */
+fun warmCapFor(decoderStarveEvents: Int, memoryPressure: Boolean): Int = when {
+  memoryPressure -> 0
+  decoderStarveEvents >= 2 -> 0
+  decoderStarveEvents == 1 -> 2
+  else -> Int.MAX_VALUE
+}

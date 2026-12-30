@@ -119,16 +119,18 @@ fun CameraGridBoard(
 
   // Warm pool: players that were live on this page and are still visible stay paused
   // (not released) so rotation back to LIVE resumes instantly without an RTSP reconnect.
-  // Memory pressure drains the pool; frozen tiles then show their last snapshot.
+  // Memory pressure and decoder-init starvation drain/cap the pool so the adaptive budget
+  // actually relieves decoder/session pressure; frozen tiles then show their last snapshot.
   val everLiveIds = remember { mutableStateListOf<Long>() }
   LaunchedEffect(gridLiveIds) {
     gridLiveIds.forEach { id -> if (id !in everLiveIds) everLiveIds.add(id) }
   }
+  val warmCap = warmCapFor(decoderStarveCount, memoryPressure)
   val warmIds =
     if (memoryPressure || fullscreenCamera != null) {
       emptySet()
     } else {
-      warmIdsFor(everLiveIds, gridLiveIds, visibleIds.toSet())
+      warmIdsCapped(everLiveIds, gridLiveIds, visibleIds.toSet(), warmCap)
     }
 
   // ONVIF snapshot refresh for frozen tiles that have ONVIF capability.
